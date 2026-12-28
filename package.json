@@ -1,0 +1,16 @@
+{
+  "name": "reconcileops",
+  "version": "0.4.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:api": "npm --workspace @reconcileops/api run dev",
+    "dev:web": "npm --workspace @reconcileops/web run dev",
+    "build": "npm --workspace @reconcileops/domain run build && npm --workspace @reconcileops/reconciliation run build && npm --workspace @reconcileops/api run build && npm --workspace @reconcileops/web run build",
+    "typecheck": "npm --workspace @reconcileops/domain run typecheck && npm --workspace @reconcileops/reconciliation run typecheck && npm --workspace @reconcileops/api run typecheck && npm --workspace @reconcileops/web run typecheck",
+    "test": "npm --workspace @reconcileops/domain run test && npm --workspace @reconcileops/reconciliation run test && npm --workspace @reconcileops/api run test && npm --workspace @reconcileops/web run test"
+  }
+}

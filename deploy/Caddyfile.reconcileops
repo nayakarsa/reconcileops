@@ -1,0 +1,18 @@
+# Append to /opt/sonarqube/Caddyfile on myvps (143.20.199.94)
+# Prerequisite DNS A records -> 143.20.199.94 (DNS-only / non-proxied):
+#   reconcile.nayakarsa.my.id
+#   s3.nayakarsa.my.id
+
+reconcile.nayakarsa.my.id {
+	@api path /internal/* /api/* /health /health/* /openapi/*
+	handle @api {
+		reverse_proxy 172.18.0.1:4000
+	}
+	handle {
+		reverse_proxy 172.18.0.1:3005
+	}
+}
+
+s3.nayakarsa.my.id {
+	reverse_proxy 172.18.0.1:9005
+}

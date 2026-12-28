@@ -1,0 +1,21 @@
+services:
+  reconcileops-db:
+    image: postgres:16-alpine
+    container_name: reconcileops-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: reconcileops
+      POSTGRES_USER: reconcileops
+      POSTGRES_PASSWORD: ${RECONCILEOPS_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - reconcileops_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reconcileops -d reconcileops"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  reconcileops_pgdata:

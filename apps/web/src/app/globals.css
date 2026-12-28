@@ -1,0 +1,84 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body {
+  background-color: #f3f4f8;
+  color: #14161f;
+}
+
+@layer base {
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 2px solid #3352e8;
+    outline-offset: 2px;
+  }
+
+  td.text-right,
+  td.font-mono:first-child,
+  td .rounded-full {
+    white-space: nowrap;
+  }
+
+  select {
+    min-height: 2rem;
+    appearance: none;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23646A7C' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.65rem center;
+    background-size: 14px 14px;
+    padding-right: 2rem !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    line-height: 1.25;
+  }
+}
+
+@layer components {
+  /* Solid = tied out. Hatched = still open. Used by every ledger bar. */
+  .hatch {
+    background-image: repeating-linear-gradient(
+      -45deg,
+      currentColor 0 1.5px,
+      transparent 1.5px 7px
+    );
+  }
+}
+
+@layer utilities {
+  pre,
+  code,
+  textarea.font-mono,
+  .font-code {
+    font-family: var(--font-mono), ui-monospace, monospace;
+  }
+}
+
+/* Tab strips scroll sideways on phones without a scrollbar; tables keep readable columns and scroll. */
+.overflow-x-auto:not(:has(table)):not(pre) {
+  scrollbar-width: none;
+}
+
+@media (max-width: 767px) {
+  .overflow-x-auto > table {
+    min-width: 720px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

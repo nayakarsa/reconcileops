@@ -1,0 +1,17 @@
+[Unit]
+Description=ReconcileOps API (Fastify + PostgreSQL + RustFS S3)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/reconcileops/apps/api
+EnvironmentFile=/opt/reconcileops/.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node /opt/reconcileops/apps/api/dist/src/index.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,17 @@
+[Unit]
+Description=ReconcileOps Web (Next.js Production)
+After=network-online.target reconcileops-api.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/reconcileops/apps/web
+EnvironmentFile=/opt/reconcileops/.env
+Environment=NODE_ENV=production
+ExecStart=/opt/reconcileops/node_modules/.bin/next start -H 172.18.0.1 -p 3005
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
