@@ -29,6 +29,9 @@ interface DemoContextValue {
   demoEnv: DemoEnv;
   authUser: AuthUser | null;
   authReady: boolean;
+  workspaceName: string;
+  setWorkspaceName: (name: string) => void;
+  refreshAuthSession: () => Promise<void>;
   activeUserMeta: DemoUserOption;
   setDemoUser: (user: DemoUser) => void;
   switchDemoRole: (user: DemoUser) => Promise<void>;
@@ -59,8 +62,39 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
   const [demoUser, setDemoUserState] = useState<DemoUser>("analyst-1");
   const [demoEnv, setDemoEnvState] = useState<DemoEnv>("PRODUCTION");
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [workspaceName, setWorkspaceName] = useState<string>("ReconcileOps Workspace");
   const [authReady, setAuthReady] = useState(false);
   const [contextVersion, setContextVersion] = useState(0);
+
+  const refreshAuthSession = useCallback(async () => {
+    try {
+      const res = await apiFetch<AuthMeResponse>("/internal/v1/auth/me");
+      if (res.authenticated && res.user) {
+        const normalized = normalizeAuthUser(res.user);
+        setAuthUser(normalized);
+        if (res.workspaceName && res.workspaceName.trim()) {
+          setWorkspaceName(res.workspaceName.trim());
+        }
+        const matchedDemo = DEMO_USERS.find(
+          (u) => u.email.toLowerCase() === normalized?.email.toLowerCase()
+        );
+        if (matchedDemo) {
+          setDemoUserState(matchedDemo.id);
+          window.localStorage.setItem(STORAGE_USER_KEY, matchedDemo.id);
+        }
+      } else {
+        if (getStoredSessionToken()) {
+          clearStoredSessionToken();
+        }
+        setAuthUser(null);
+      }
+    } catch {
+      setAuthUser(null);
+    } finally {
+      setAuthReady(true);
+      setContextVersion((v) => v + 1);
+    }
+  }, []);
 
   useEffect(() => {
     const savedUser = window.localStorage.getItem(STORAGE_USER_KEY) as DemoUser | null;
@@ -72,44 +106,8 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
       setDemoEnvState(savedEnv);
     }
 
-    let cancelled = false;
-    async function hydrateSession() {
-      try {
-        const res = await apiFetch<AuthMeResponse>("/internal/v1/auth/me");
-        if (cancelled) return;
-        if (res.authenticated && res.user) {
-          const normalized = normalizeAuthUser(res.user);
-          setAuthUser(normalized);
-          const matchedDemo = DEMO_USERS.find(
-            (u) => u.email.toLowerCase() === normalized?.email.toLowerCase()
-          );
-          if (matchedDemo) {
-            setDemoUserState(matchedDemo.id);
-            window.localStorage.setItem(STORAGE_USER_KEY, matchedDemo.id);
-          }
-        } else {
-          if (getStoredSessionToken()) {
-            clearStoredSessionToken();
-          }
-          setAuthUser(null);
-        }
-      } catch {
-        if (cancelled) return;
-        setAuthUser(null);
-      } finally {
-        if (!cancelled) {
-          setAuthReady(true);
-          setContextVersion((v) => v + 1);
-        }
-      }
-    }
-
-    void hydrateSession();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    void refreshAuthSession();
+  }, [refreshAuthSession]);
 
   const setDemoUser = useCallback((user: DemoUser) => {
     setDemoUserState(user);
@@ -188,6 +186,9 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
       demoEnv,
       authUser,
       authReady,
+      workspaceName,
+      setWorkspaceName,
+      refreshAuthSession,
       activeUserMeta,
       setDemoUser,
       switchDemoRole,
@@ -201,6 +202,8 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
       demoEnv,
       authUser,
       authReady,
+      workspaceName,
+      refreshAuthSession,
       activeUserMeta,
       setDemoUser,
       switchDemoRole,

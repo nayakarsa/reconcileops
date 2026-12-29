@@ -590,6 +590,44 @@ export class AuthService {
     return toPublicUser(user);
   }
 
+  adminCreateUser(input: {
+    email: string;
+    name: string;
+    password: string;
+    roles: Role[];
+  }): PublicAuthUser {
+    const email = input.email.trim().toLowerCase();
+    const name = input.name.trim();
+    if (!email || !email.includes("@")) {
+      throw new HttpError(400, "INVALID_EMAIL", "A valid email address is required");
+    }
+    if (!name || name.length < 2) {
+      throw new HttpError(400, "INVALID_NAME", "Full name must be at least 2 characters");
+    }
+    if (this.usersByEmail.has(email)) {
+      throw new HttpError(409, "EMAIL_ALREADY_EXISTS", `Email is already registered: ${email}`);
+    }
+    if (!input.roles || input.roles.length === 0) {
+      throw new HttpError(400, "INVALID_ROLES", "At least one role is required");
+    }
+    validateStrongPassword(input.password);
+
+    const uniqueRoles = Array.from(new Set(input.roles));
+    const record: AuthUserRecord = {
+      id: `usr-${randomUUID().slice(0, 8)}`,
+      email,
+      name,
+      roles: uniqueRoles,
+      status: "ACTIVE",
+      isDemo: false,
+      passwordHash: hashPassword(input.password),
+      tokenVersion: 1,
+      createdAt: new Date().toISOString(),
+    };
+    this.putUser(record);
+    return toPublicUser(record);
+  }
+
   logout(token?: string | null): void {
     const trimmed = token?.trim();
     if (!trimmed) {

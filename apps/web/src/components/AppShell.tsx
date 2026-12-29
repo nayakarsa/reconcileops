@@ -229,6 +229,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     demoEnv,
     authUser,
     authReady,
+    workspaceName,
+    refreshAuthSession,
     activeUserMeta,
     switchDemoRole,
     setDemoEnv,
@@ -536,13 +538,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <PanelLeft className="h-4 w-4" />
           </button>
 
-          <Link href="/" className="flex items-center gap-2 shrink-0">
-            <div className="h-7 w-7 rounded-lg bg-ink text-white flex items-center justify-center">
+          <Link href="/" className="flex items-center gap-2 shrink-0 min-w-0">
+            <div className="h-7 w-7 rounded-lg bg-ink text-white flex items-center justify-center shrink-0">
               <Scale className="h-4 w-4" />
             </div>
-            <span className="font-medium text-[15px] tracking-tight text-ink">
-              ReconcileOps
-            </span>
+            <div className="flex flex-col leading-none min-w-0">
+              <span className="font-medium text-[15px] tracking-tight text-ink truncate">
+                {workspaceName && workspaceName !== "ReconcileOps Workspace"
+                  ? workspaceName
+                  : "ReconcileOps"}
+              </span>
+              {workspaceName && workspaceName !== "ReconcileOps Workspace" && (
+                <span className="text-[11px] text-muted truncate mt-0.5">
+                  ReconcileOps
+                </span>
+              )}
+            </div>
           </Link>
 
           <span className="h-4 w-px bg-line mx-1 hidden sm:inline-block" />
@@ -1087,17 +1098,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Scrollable Content Area */}
         <div className="flex-1 min-w-0 flex flex-col overflow-hidden bg-white border-t border-line lg:border-l lg:rounded-tl-2xl">
           {demoEnv === "SANDBOX" && (
-            <div className="shrink-0 bg-warn-soft border-b border-warn-line px-6 py-2 flex items-center justify-between text-[13px] text-warn">
+            <div className="shrink-0 bg-warn-soft border-b border-warn-line px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-[13px] text-warn">
               <span>
-                <strong>Sandbox mode</strong> — Writes and ledger changes are isolated
-                from Production.
+                <strong>Mode Latihan (Sandbox)</strong> — Data di sini terpisah dari
+                Production, aman untuk uji coba alur rekonsiliasi.
               </span>
               <button
                 type="button"
                 onClick={() => setDemoEnv("PRODUCTION")}
                 className="font-medium underline hover:opacity-80"
               >
-                Switch to Production
+                Kembali ke Production
               </button>
             </div>
           )}
@@ -1106,25 +1117,35 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <main className="px-4 sm:px-6 lg:px-10 py-7 max-w-[1280px] w-full mx-auto">
               {authReady && isPendingAccount ? (
                 <div className="max-w-lg mx-auto my-12 rounded-2xl border border-line bg-white p-6 shadow-sm space-y-4">
-                  <div className="inline-flex items-center px-2.5 py-1 rounded-md bg-warn-soft text-warn text-[12px] font-medium ">
-                    Pending approval
+                  <div className="inline-flex items-center px-2.5 py-1 rounded-md bg-warn-soft text-warn text-[12px] font-medium">
+                    Menunggu Persetujuan Admin
                   </div>
                   <div className="space-y-1.5">
                     <h1 className="text-[18px] font-medium text-ink">
-                      Account pending approval
+                      Akun kamu sudah terdaftar di {workspaceName}
                     </h1>
                     <p className="text-[14px] text-muted leading-relaxed">
-                      Account pending approval — Ask a Workspace Admin to assign
-                      your role before accessing financial data.
+                      Demi keamanan data keuangan, setiap akun baru perlu diaktifkan
+                      dan diberi peran (Analyst / Reviewer / Viewer) oleh Admin
+                      workspace terlebih dahulu. Hubungi Admin kamu, lalu klik{" "}
+                      <strong>Cek ulang status</strong> di bawah.
                     </p>
                   </div>
                   <div className="rounded-lg bg-subtle border border-line px-3.5 py-2.5 text-[13px] text-body">
-                    Signed in as{" "}
+                    Login sebagai{" "}
                     <span className="font-mono font-medium text-ink">
                       {authUser?.email}
                     </span>
                   </div>
-                  <div className="pt-1">
+                  <div className="pt-1 flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => void refreshAuthSession()}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-accent hover:bg-accent-hover text-white text-[14px] font-medium transition-colors"
+                    >
+                      <RefreshCw className="h-4 w-4" />
+                      Cek ulang status
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
@@ -1132,7 +1153,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           router.replace("/login");
                         });
                       }}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-accent hover:bg-accent-hover text-white text-[14px] font-medium transition-colors"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-line-strong bg-white hover:bg-subtle text-ink text-[14px] font-medium transition-colors"
                     >
                       <LogOut className="h-4 w-4" />
                       Sign out

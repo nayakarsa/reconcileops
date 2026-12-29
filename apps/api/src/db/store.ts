@@ -1032,6 +1032,7 @@ function seedAutomationFlows(ts: string): AutomationFlowRecord[] {
 
 export interface TenantWorkspace {
   tenantId: string;
+  workspaceName?: string;
   environment: Environment;
   policy: TenantPolicy;
   policyVersion: number;
@@ -1069,45 +1070,55 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
-function seedWorkspace(tenantId: string, environment: Environment): TenantWorkspace {
-  if (process.env.NODE_ENV === "production") {
-    return {
+function createEmptyWorkspace(tenantId: string, environment: Environment): TenantWorkspace {
+  return {
+    tenantId,
+    workspaceName: "ReconcileOps Workspace",
+    environment,
+    policy: {
+      ...DEFAULT_DEMO_POLICY,
       tenantId,
-      environment,
-      policy: {
-        ...DEFAULT_DEMO_POLICY,
-        tenantId,
-      },
-      policyVersion: 1,
-      arInvoices: [],
-      paymentEvents: [],
-      allocationEntries: [],
-      adjustmentEntries: [],
-      poLines: [],
-      receiptLines: [],
-      apInvoiceLines: [],
-      apEligibilityEntries: [],
-      pgStoreTransactions: [],
-      pgBatches: [],
-      pgItems: [],
-      pgBankCredits: [],
-      crContracts: [],
-      crInvoiceLines: [],
-      integrationApps: [],
-      webhookSubscriptions: [],
-      webhookDeliveries: [],
-      apiBatches: [],
-      idempotencyRecords: new Map<string, IdempotencyRecord>(),
-      automationFlows: [],
-      analyticsItemOwners: {},
-      proposals: [],
-      approvals: [],
-      cases: [],
-      artifacts: [],
-      ingestionBatches: [],
-      auditEvents: [],
-      canonicalKeys: new Set<string>(),
-    };
+    },
+    policyVersion: 1,
+    arInvoices: [],
+    paymentEvents: [],
+    allocationEntries: [],
+    adjustmentEntries: [],
+    poLines: [],
+    receiptLines: [],
+    apInvoiceLines: [],
+    apEligibilityEntries: [],
+    pgStoreTransactions: [],
+    pgBatches: [],
+    pgItems: [],
+    pgBankCredits: [],
+    crContracts: [],
+    crInvoiceLines: [],
+    integrationApps: [],
+    webhookSubscriptions: [],
+    webhookDeliveries: [],
+    apiBatches: [],
+    idempotencyRecords: new Map<string, IdempotencyRecord>(),
+    automationFlows: [],
+    analyticsItemOwners: {},
+    proposals: [],
+    approvals: [],
+    cases: [],
+    artifacts: [],
+    ingestionBatches: [],
+    auditEvents: [],
+    canonicalKeys: new Set<string>(),
+  };
+}
+
+function seedWorkspace(
+  tenantId: string,
+  environment: Environment,
+  options?: { forceSampleData?: boolean; includeDemoApiKey?: boolean }
+): TenantWorkspace {
+  const forceSampleData = options?.forceSampleData ?? false;
+  if (process.env.NODE_ENV === "production" && !forceSampleData) {
+    return createEmptyWorkspace(tenantId, environment);
   }
 
   const ts = nowIso();
@@ -1292,7 +1303,10 @@ function seedWorkspace(tenantId: string, environment: Environment): TenantWorksp
     pgBankCredits,
     crContracts,
     crInvoiceLines,
-    integrationApps: [defaultApp],
+    integrationApps:
+      options?.includeDemoApiKey === false || process.env.NODE_ENV === "production"
+        ? []
+        : [defaultApp],
     webhookSubscriptions: [],
     webhookDeliveries: [],
     apiBatches: [],
@@ -1338,6 +1352,115 @@ export class ReconcileOpsStore {
     this.workspaces.set("PRODUCTION", seedWorkspace("tenant-prod-01", "PRODUCTION"));
     this.workspaces.set("SANDBOX", seedWorkspace("tenant-sandbox-01", "SANDBOX"));
     this.registerWorkerHandlers();
+  }
+
+  getWorkspaceProfile(): { tenantId: string; workspaceName: string } {
+    const prod = this.getWorkspace("PRODUCTION");
+    return {
+      tenantId: prod.tenantId,
+      workspaceName: prod.workspaceName?.trim() || "ReconcileOps Workspace",
+    };
+  }
+
+  updateWorkspaceProfile(
+    actor: ActorContext,
+    input: { workspaceName: string }
+  ): { tenantId: string; workspaceName: string } {
+    const trimmed = input.workspaceName.trim();
+    if (trimmed.length < 2 || trimmed.length > 80) {
+      throw new HttpError(
+        400,
+        "INVALID_WORKSPACE_NAME",
+        "Workspace name must be between 2 and 80 characters"
+      );
+    }
+    const prod = this.getWorkspace("PRODUCTION");
+    const sandbox = this.getWorkspace("SANDBOX");
+    const previousName = prod.workspaceName?.trim() || "ReconcileOps Workspace";
+    prod.workspaceName = trimmed;
+    sandbox.workspaceName = trimmed;
+
+    const ws = this.getWorkspace(actor.environment);
+    this.recordAudit(ws, actor, "WORKSPACE_PROFILE_UPDATED", "WORKSPACE", ws.tenantId, {
+      previousName,
+      workspaceName: trimmed,
+    });
+    return { tenantId: prod.tenantId, workspaceName: trimmed };
+  }
+
+  seedSandboxSample(actor: ActorContext): {
+    environment: Environment;
+    arInvoices: number;
+    paymentEvents: number;
+    apInvoiceLines: number;
+    pgBatches: number;
+    crContracts: number;
+    cases: number;
+  } {
+    if (actor.environment !== "SANDBOX") {
+      throw new HttpError(
+        403,
+        "SANDBOX_ONLY",
+        "Sample training data can only be loaded inside SANDBOX environment"
+      );
+    }
+    const existing = this.getWorkspace("SANDBOX");
+    const seeded = seedWorkspace(existing.tenantId, "SANDBOX", {
+      forceSampleData: true,
+      includeDemoApiKey: false,
+    });
+    seeded.workspaceName = existing.workspaceName ?? this.getWorkspaceProfile().workspaceName;
+    seeded.policy = existing.policy;
+    seeded.policyVersion = existing.policyVersion;
+    seeded.integrationApps = existing.integrationApps;
+    seeded.webhookSubscriptions = existing.webhookSubscriptions;
+    seeded.webhookDeliveries = existing.webhookDeliveries;
+    seeded.auditEvents = existing.auditEvents;
+
+    this.workspaces.set("SANDBOX", seeded);
+    this.recordAudit(seeded, actor, "SANDBOX_SAMPLE_LOADED", "WORKSPACE", seeded.tenantId, {
+      arInvoices: seeded.arInvoices.length,
+      paymentEvents: seeded.paymentEvents.length,
+      apInvoiceLines: seeded.apInvoiceLines.length,
+      pgBatches: seeded.pgBatches.length,
+      crContracts: seeded.crContracts.length,
+      cases: seeded.cases.length,
+    });
+
+    return {
+      environment: "SANDBOX",
+      arInvoices: seeded.arInvoices.length,
+      paymentEvents: seeded.paymentEvents.length,
+      apInvoiceLines: seeded.apInvoiceLines.length,
+      pgBatches: seeded.pgBatches.length,
+      crContracts: seeded.crContracts.length,
+      cases: seeded.cases.length,
+    };
+  }
+
+  resetSandboxWorkspace(actor: ActorContext): { environment: Environment; cleared: true } {
+    if (actor.environment !== "SANDBOX") {
+      throw new HttpError(
+        403,
+        "SANDBOX_ONLY",
+        "Workspace reset is only allowed inside SANDBOX environment"
+      );
+    }
+    const existing = this.getWorkspace("SANDBOX");
+    const cleared = createEmptyWorkspace(existing.tenantId, "SANDBOX");
+    cleared.workspaceName = existing.workspaceName ?? this.getWorkspaceProfile().workspaceName;
+    cleared.policy = existing.policy;
+    cleared.policyVersion = existing.policyVersion;
+    cleared.integrationApps = existing.integrationApps;
+    cleared.webhookSubscriptions = existing.webhookSubscriptions;
+    cleared.webhookDeliveries = existing.webhookDeliveries;
+    cleared.auditEvents = existing.auditEvents;
+
+    this.workspaces.set("SANDBOX", cleared);
+    this.recordAudit(cleared, actor, "SANDBOX_RESET", "WORKSPACE", cleared.tenantId, {
+      cleared: true,
+    });
+    return { environment: "SANDBOX", cleared: true };
   }
 
   setDeferWebhookDispatch(defer: boolean): void {

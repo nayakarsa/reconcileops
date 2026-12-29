@@ -1286,7 +1286,8 @@ export async function buildServer(
       return { authenticated: false, user: null };
     }
     const user = authService.verifySessionToken(token);
-    return { authenticated: true, user };
+    const profile = store.getWorkspaceProfile();
+    return { authenticated: true, user, workspaceName: profile.workspaceName };
   });
 
   const changePasswordSchema = z.object({
@@ -1343,11 +1344,38 @@ export async function buildServer(
     return { ok: true, user: updatedUser, sessionsRevoked: true };
   });
 
-  // 1c. Admin User Role Management
+  // 1c. Admin User Management & Workspace Profile
   app.get("/internal/v1/admin/users", async (req) => {
     const actor = resolveActor(req);
     requirePermission(actor, "workspace:manage");
     return { users: authService.listUsers() };
+  });
+
+  const adminCreateUserSchema = z.object({
+    email: z.string().email(),
+    name: z.string().min(2).max(100),
+    password: z.string().min(1),
+    roles: z.array(z.enum(["ADMIN", "ANALYST", "REVIEWER", "VIEWER", "DEVELOPER"])).min(1),
+  });
+
+  app.post("/internal/v1/admin/users", async (req, reply) => {
+    const actor = resolveActor(req);
+    requirePermission(actor, "workspace:manage");
+    const body = adminCreateUserSchema.parse(req.body);
+    const created = authService.adminCreateUser({
+      email: body.email,
+      name: body.name,
+      password: body.password,
+      roles: body.roles,
+    });
+    const ws = store.getWorkspace(actor.environment);
+    store.recordAudit(ws, actor, "AUTH_USER_CREATED_BY_ADMIN", "USER", created.id, {
+      email: created.email,
+      name: created.name,
+      roles: created.roles,
+      status: created.status,
+    });
+    return reply.status(201).send({ user: created });
   });
 
   app.patch("/internal/v1/admin/users/:id/roles", async (req) => {
@@ -1363,6 +1391,35 @@ export async function buildServer(
       status: updated.status,
     });
     return { user: updated };
+  });
+
+  app.get("/internal/v1/workspace/profile", async (req) => {
+    resolveActor(req);
+    return store.getWorkspaceProfile();
+  });
+
+  const workspaceProfilePatchSchema = z.object({
+    workspaceName: z.string().min(2).max(80),
+  });
+
+  app.patch("/internal/v1/workspace/profile", async (req) => {
+    const actor = resolveActor(req);
+    requirePermission(actor, "workspace:manage");
+    const body = workspaceProfilePatchSchema.parse(req.body);
+    return store.updateWorkspaceProfile(actor, body);
+  });
+
+  // 1d. Sandbox Training / Sample Data Controls (strictly SANDBOX-only)
+  app.post("/internal/v1/sandbox/seed-sample", async (req) => {
+    const actor = resolveActor(req);
+    requireAnyPermission(actor, ["proposal:submit", "workspace:manage"]);
+    return store.seedSandboxSample(actor);
+  });
+
+  app.post("/internal/v1/sandbox/reset", async (req) => {
+    const actor = resolveActor(req);
+    requireAnyPermission(actor, ["proposal:submit", "workspace:manage"]);
+    return store.resetSandboxWorkspace(actor);
   });
 
   // 2. Overview

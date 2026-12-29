@@ -367,7 +367,7 @@ export default function ContractsCrPage() {
             Contracts
           </h1>
           <p className="text-[14px] text-muted mt-0.5">
-            Billed invoices checked against approved contract terms. Findings never post to AR.
+            Audit tagihan kontrak — cek apakah nominal invoice sesuai tarif &amp; periode kontrak yang disetujui (temuan tidak otomatis mengubah ledger AR).
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

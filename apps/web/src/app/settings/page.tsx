@@ -2,7 +2,15 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, KeyRound, Lock, Send, XCircle } from "lucide-react";
+import {
+  Building2,
+  CheckCircle2,
+  KeyRound,
+  Lock,
+  Send,
+  UserPlus,
+  XCircle,
+} from "lucide-react";
 import {
   ApiError,
   DEMO_USERS,
@@ -40,6 +48,14 @@ const ASSIGNABLE_ROLES: AssignableRole[] = [
   "DEVELOPER",
 ];
 
+const ROLE_HINTS: Record<AssignableRole, string> = {
+  ANALYST: "Maker — upload data & ajukan pencocokan",
+  REVIEWER: "Checker — periksa & setujui proposal",
+  ADMIN: "Admin — kelola tim, profil & kebijakan",
+  VIEWER: "Auditor — hanya lihat data & audit log",
+  DEVELOPER: "Integrasi — API key, webhook & flow",
+};
+
 function formatRoundingLabel(p: RoundingPolicy): string {
   return p === "QUARANTINE_FRACTIONAL" ? "Quarantine fractional" : "Half up";
 }
@@ -54,12 +70,38 @@ export default function SettingsPoliciesPage() {
     demoUser,
     demoEnv,
     authUser,
+    workspaceName,
+    setWorkspaceName,
     activeUserMeta,
     contextVersion,
     logoutSession,
   } = useDemoContext();
 
   const [activeTab, setActiveTab] = useState<SettingsTab>("policies");
+  const [workspaceNameDraft, setWorkspaceNameDraft] = useState(workspaceName);
+  const [showAddMember, setShowAddMember] = useState(false);
+  const [newMemberName, setNewMemberName] = useState("");
+  const [newMemberEmail, setNewMemberEmail] = useState("");
+  const [newMemberPassword, setNewMemberPassword] = useState("");
+  const [newMemberRole, setNewMemberRole] = useState<AssignableRole>("ANALYST");
+
+  useEffect(() => {
+    setWorkspaceNameDraft(workspaceName);
+  }, [workspaceName]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const tab = params.get("tab");
+    if (
+      tab === "policies" ||
+      tab === "requests" ||
+      tab === "members" ||
+      tab === "security"
+    ) {
+      setActiveTab(tab);
+    }
+  }, []);
   const [state, setState] = useState<PolicyStateResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -502,6 +544,87 @@ export default function SettingsPoliciesPage() {
         <>
           {/* TAB 1: POLICIES */}
           {activeTab === "policies" && (
+        <div className="space-y-6">
+          {isAdmin && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const trimmed = workspaceNameDraft.trim();
+                if (trimmed.length < 2) {
+                  setNotice({
+                    type: "error",
+                    title: "Nama workspace terlalu pendek",
+                    message: "Masukkan minimal 2 karakter untuk nama perusahaan/workspace.",
+                  });
+                  return;
+                }
+                setBusyKey("workspace-profile");
+                setNotice(null);
+                try {
+                  const res = await apiFetch<{
+                    tenantId: string;
+                    workspaceName: string;
+                  }>("/internal/v1/workspace/profile", {
+                    method: "PATCH",
+                    body: JSON.stringify({ workspaceName: trimmed }),
+                    demoUser,
+                    demoEnv,
+                  });
+                  setWorkspaceName(res.workspaceName);
+                  setNotice({
+                    type: "success",
+                    title: "Profil workspace diperbarui",
+                    message: `Nama workspace sekarang: ${res.workspaceName}`,
+                  });
+                } catch (err) {
+                  setNotice({
+                    type: "error",
+                    title: "Gagal memperbarui nama workspace",
+                    message: err instanceof Error ? err.message : "Unknown error",
+                  });
+                } finally {
+                  setBusyKey(null);
+                }
+              }}
+              className="rounded-2xl border border-line bg-white p-5 flex flex-wrap items-end justify-between gap-4"
+            >
+              <div className="min-w-[240px] flex-1 space-y-1.5">
+                <label
+                  htmlFor="workspace-name-input"
+                  className="inline-flex items-center gap-1.5 text-[14px] font-medium text-ink"
+                >
+                  <Building2 className="h-4 w-4 text-accent" />
+                  Nama Perusahaan / Workspace
+                </label>
+                <p className="text-[13px] text-muted">
+                  Tampil di header aplikasi dan halaman persetujuan anggota baru.
+                </p>
+                <input
+                  id="workspace-name-input"
+                  type="text"
+                  minLength={2}
+                  maxLength={80}
+                  value={workspaceNameDraft}
+                  onChange={(e) => setWorkspaceNameDraft(e.target.value)}
+                  placeholder="Contoh: PT Nayakarsa Utama"
+                  className="w-full max-w-md h-9 rounded-lg border border-line-strong bg-white px-3 text-[14px] text-ink focus:outline-none focus:border-accent"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={
+                  busyKey === "workspace-profile" ||
+                  workspaceNameDraft.trim() === workspaceName.trim()
+                }
+                className="inline-flex items-center h-9 px-4 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium transition-colors disabled:opacity-50"
+              >
+                {busyKey === "workspace-profile"
+                  ? "Menyimpan..."
+                  : "Simpan nama workspace"}
+              </button>
+            </form>
+          )}
+
         <form onSubmit={handleProposePolicyChange} className="space-y-5">
           <div className="rounded-2xl border border-line bg-white overflow-hidden">
             <div className="overflow-x-auto">
@@ -748,6 +871,7 @@ export default function SettingsPoliciesPage() {
             )}
           </div>
         </form>
+        </div>
       )}
 
       {/* TAB 2: CHANGE REQUESTS */}
@@ -866,19 +990,152 @@ export default function SettingsPoliciesPage() {
         <div className="rounded-2xl border border-line bg-white overflow-hidden">
           {isAdmin ? (
             <>
-              <div className="px-5 py-3 border-b border-line bg-subtle flex items-center justify-between gap-2">
+              <div className="px-5 py-3 border-b border-line bg-subtle flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[13px] text-muted">
-                  Assign roles and activate pending workspace accounts.
+                  Tambah anggota langsung aktif, atau setujui akun yang baru mendaftar.
                 </span>
-                <button
-                  type="button"
-                  onClick={() => void loadAdminUsers()}
-                  disabled={adminUsersLoading}
-                  className="text-[13px] font-medium text-accent hover:text-accent-hover disabled:opacity-50"
-                >
-                  {adminUsersLoading ? "Refreshing..." : "Refresh"}
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddMember((v) => !v)}
+                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium transition-colors"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    {showAddMember ? "Tutup form" : "Tambah anggota"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void loadAdminUsers()}
+                    disabled={adminUsersLoading}
+                    className="text-[13px] font-medium text-accent hover:text-accent-hover disabled:opacity-50"
+                  >
+                    {adminUsersLoading ? "Refreshing..." : "Refresh"}
+                  </button>
+                </div>
               </div>
+              {showAddMember && (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setBusyKey("create-member");
+                    setNotice(null);
+                    try {
+                      const res = await apiFetch<{ user: AdminUserRecord }>(
+                        "/internal/v1/admin/users",
+                        {
+                          method: "POST",
+                          body: JSON.stringify({
+                            name: newMemberName.trim(),
+                            email: newMemberEmail.trim(),
+                            password: newMemberPassword,
+                            roles: [newMemberRole],
+                          }),
+                          demoUser,
+                          demoEnv,
+                        }
+                      );
+                      setNotice({
+                        type: "success",
+                        title: `Anggota ${res.user.name} berhasil ditambahkan`,
+                        message: `Akun ${res.user.email} (${newMemberRole}) langsung aktif dan siap login.`,
+                      });
+                      setNewMemberName("");
+                      setNewMemberEmail("");
+                      setNewMemberPassword("");
+                      setNewMemberRole("ANALYST");
+                      setShowAddMember(false);
+                      await loadAdminUsers();
+                    } catch (err) {
+                      setNotice({
+                        type: "error",
+                        title: "Gagal menambahkan anggota",
+                        message:
+                          err instanceof Error ? err.message : "Unknown error",
+                      });
+                    } finally {
+                      setBusyKey(null);
+                    }
+                  }}
+                  className="px-5 py-4 border-b border-line bg-subtle/40 space-y-3"
+                >
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <div>
+                      <label className="block text-[12px] font-medium text-muted mb-1">
+                        Nama lengkap
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        minLength={2}
+                        value={newMemberName}
+                        onChange={(e) => setNewMemberName(e.target.value)}
+                        placeholder="Budi Santoso"
+                        className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink focus:outline-none focus:border-accent"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[12px] font-medium text-muted mb-1">
+                        Email
+                      </label>
+                      <input
+                        type="email"
+                        required
+                        value={newMemberEmail}
+                        onChange={(e) => setNewMemberEmail(e.target.value)}
+                        placeholder="budi@perusahaan.id"
+                        className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink focus:outline-none focus:border-accent"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[12px] font-medium text-muted mb-1">
+                        Password awal (min 8 karakter)
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        minLength={8}
+                        value={newMemberPassword}
+                        onChange={(e) => setNewMemberPassword(e.target.value)}
+                        placeholder="Minimal 8 karakter"
+                        className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink focus:outline-none focus:border-accent"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[12px] font-medium text-muted mb-1">
+                        Peran (Role)
+                      </label>
+                      <select
+                        value={newMemberRole}
+                        onChange={(e) =>
+                          setNewMemberRole(e.target.value as AssignableRole)
+                        }
+                        className="w-full h-9 rounded-lg border border-line-strong bg-white px-2.5 text-[13px] font-medium text-ink focus:outline-none focus:border-accent"
+                      >
+                        {ASSIGNABLE_ROLES.map((r) => (
+                          <option key={r} value={r}>
+                            {r}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[12px] text-muted">
+                      {ROLE_HINTS[newMemberRole]}
+                    </span>
+                    <button
+                      type="submit"
+                      disabled={busyKey === "create-member"}
+                      className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium transition-colors disabled:opacity-50"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                      {busyKey === "create-member"
+                        ? "Menambahkan..."
+                        : "Buat akun anggota"}
+                    </button>
+                  </div>
+                </form>
+              )}
               {adminUsersError && (
                 <div className="px-5 py-3 bg-bad-soft border-b border-bad-line text-[13px] text-bad">
                   {adminUsersError}

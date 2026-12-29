@@ -913,6 +913,7 @@ export interface AuthSessionResponse {
 export interface AuthMeResponse {
   authenticated: boolean;
   user?: AuthUser;
+  workspaceName?: string;
 }
 
 export interface BackgroundJob {
@@ -1147,6 +1148,10 @@ const ENUM_LABELS: Record<string, string> = {
   POLICY_CHANGE: "Policy change",
   CASE_RESOLUTION: "Case resolution",
   WORKSPACE_SEEDED: "Workspace seeded",
+  WORKSPACE_PROFILE_UPDATED: "Workspace profile updated",
+  AUTH_USER_CREATED_BY_ADMIN: "Member added by admin",
+  SANDBOX_SAMPLE_LOADED: "Sandbox sample loaded",
+  SANDBOX_RESET: "Sandbox reset",
   AUTOMATION_FLOW_TEST_RUN: "Flow test run",
   AUTOMATION_FLOW_CREATED: "Flow created",
   AUTOMATION_FLOW_SUBMITTED: "Flow submitted",

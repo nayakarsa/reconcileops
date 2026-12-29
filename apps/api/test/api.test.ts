@@ -7295,4 +7295,124 @@ describe("Security & Financial-Invariant Regression Suite", () => {
       await app.close();
     }
   });
+
+  it("[Onboarding #1] supports admin user creation, workspace profile update, and SANDBOX-only sample seed/reset", async () => {
+    const app = await buildServer({ allowDemoAuth: true });
+    try {
+      // 1. Non-admin cannot create users -> 403
+      const deniedCreate = await app.inject({
+        method: "POST",
+        url: "/internal/v1/admin/users",
+        headers: { "x-demo-user": "analyst-1" },
+        payload: {
+          email: "newstaff@nayakarsa.id",
+          name: "Staff Finance",
+          password: "StaffPassword#99",
+          roles: ["ANALYST"],
+        },
+      });
+      assert.equal(deniedCreate.statusCode, 403);
+
+      // 2. Admin creates an ACTIVE user directly
+      const createdRes = await app.inject({
+        method: "POST",
+        url: "/internal/v1/admin/users",
+        headers: { "x-demo-user": "admin-1" },
+        payload: {
+          email: "newstaff@nayakarsa.id",
+          name: "Staff Finance",
+          password: "StaffPassword#99",
+          roles: ["ANALYST"],
+        },
+      });
+      assert.equal(createdRes.statusCode, 201);
+      assert.equal(createdRes.json().user.status, "ACTIVE");
+      assert.deepEqual(createdRes.json().user.roles, ["ANALYST"]);
+
+      // Newly created user can sign in immediately and access financial data
+      const loginRes = await app.inject({
+        method: "POST",
+        url: "/internal/v1/auth/login",
+        payload: { email: "newstaff@nayakarsa.id", password: "StaffPassword#99" },
+      });
+      assert.equal(loginRes.statusCode, 200);
+      const token = loginRes.json().token as string;
+
+      // 3. Admin updates workspace profile; non-admin gets 403
+      const deniedProfile = await app.inject({
+        method: "PATCH",
+        url: "/internal/v1/workspace/profile",
+        headers: { "x-session-token": token },
+        payload: { workspaceName: "PT Unauthorized" },
+      });
+      assert.equal(deniedProfile.statusCode, 403);
+
+      const updateProfile = await app.inject({
+        method: "PATCH",
+        url: "/internal/v1/workspace/profile",
+        headers: { "x-demo-user": "admin-1" },
+        payload: { workspaceName: "PT Nayakarsa Finance" },
+      });
+      assert.equal(updateProfile.statusCode, 200);
+      assert.equal(updateProfile.json().workspaceName, "PT Nayakarsa Finance");
+
+      const meRes = await app.inject({
+        method: "GET",
+        url: "/internal/v1/auth/me",
+        headers: { "x-session-token": token },
+      });
+      assert.equal(meRes.statusCode, 200);
+      assert.equal(meRes.json().workspaceName, "PT Nayakarsa Finance");
+
+      // 4. Sandbox sample seed & reset are strictly forbidden in PRODUCTION (403 SANDBOX_ONLY)
+      const prodSeed = await app.inject({
+        method: "POST",
+        url: "/internal/v1/sandbox/seed-sample",
+        headers: { "x-demo-user": "admin-1", "x-demo-env": "PRODUCTION" },
+      });
+      assert.equal(prodSeed.statusCode, 403);
+      assert.equal(prodSeed.json().error, "SANDBOX_ONLY");
+
+      const prodReset = await app.inject({
+        method: "POST",
+        url: "/internal/v1/sandbox/reset",
+        headers: { "x-demo-user": "admin-1", "x-demo-env": "PRODUCTION" },
+      });
+      assert.equal(prodReset.statusCode, 403);
+      assert.equal(prodReset.json().error, "SANDBOX_ONLY");
+
+      // 5. Sandbox reset + seed-sample succeed in SANDBOX
+      const sbxReset = await app.inject({
+        method: "POST",
+        url: "/internal/v1/sandbox/reset",
+        headers: { "x-demo-user": "admin-1", "x-demo-env": "SANDBOX" },
+      });
+      assert.equal(sbxReset.statusCode, 200);
+      assert.equal(sbxReset.json().cleared, true);
+
+      const sbxSeed = await app.inject({
+        method: "POST",
+        url: "/internal/v1/sandbox/seed-sample",
+        headers: { "x-demo-user": "admin-1", "x-demo-env": "SANDBOX" },
+      });
+      assert.equal(sbxSeed.statusCode, 200);
+      assert.ok(sbxSeed.json().arInvoices >= 1);
+      assert.ok(sbxSeed.json().apInvoiceLines >= 1);
+      assert.ok(sbxSeed.json().pgBatches >= 1);
+      assert.ok(sbxSeed.json().crContracts >= 1);
+
+      // Audit contains creation + profile update and NEVER leaks password
+      const auditRes = await app.inject({
+        method: "GET",
+        url: "/internal/v1/audit",
+        headers: { "x-demo-user": "admin-1" },
+      });
+      const auditText = JSON.stringify(auditRes.json().events);
+      assert.match(auditText, /AUTH_USER_CREATED_BY_ADMIN/);
+      assert.match(auditText, /WORKSPACE_PROFILE_UPDATED/);
+      assert.ok(!auditText.includes("StaffPassword#99"));
+    } finally {
+      await app.close();
+    }
+  });
 });

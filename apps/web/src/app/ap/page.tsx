@@ -300,7 +300,7 @@ export default function ApWorkbenchPage() {
             AP 3-Way Match
           </h1>
           <p className="text-[14px] text-muted mt-0.5">
-            Payout is released only when the PO, goods receipt and vendor invoice agree.
+            Hutang &amp; tagihan vendor — pembayaran hanya disetujui jika Purchase Order (PO), tanda terima barang (GR), dan invoice vendor cocok.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

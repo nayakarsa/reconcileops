@@ -328,7 +328,7 @@ export default function PgSettlementPage() {
             PG Settlement
           </h1>
           <p className="text-[14px] text-muted mt-0.5">
-            Gross minus documented fees must equal the bank credit, to the rupiah.
+            Settlement payment gateway — pastikan total bruto dikurangi biaya MDR/fee sama persis dengan uang yang masuk ke rekening bank.
           </p>
         </div>
         <button

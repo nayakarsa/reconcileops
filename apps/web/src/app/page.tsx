@@ -2,7 +2,16 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ChevronRight, RefreshCw } from "lucide-react";
+import {
+  ArrowRight,
+  ChevronRight,
+  FlaskConical,
+  RefreshCw,
+  RotateCcw,
+  Sparkles,
+  Upload,
+  Users,
+} from "lucide-react";
 import {
   ApiError,
   apiFetch,
@@ -70,13 +79,27 @@ function formatCaseStatus(status: string): { label: string; cls: string } {
 }
 
 export default function OverviewPage() {
-  const { demoUser, demoEnv, authUser, activeUserMeta, contextVersion } =
-    useDemoContext();
+  const {
+    demoUser,
+    demoEnv,
+    setDemoEnv,
+    authUser,
+    activeUserMeta,
+    workspaceName,
+    contextVersion,
+  } = useDemoContext();
   const [data, setData] = useState<OverviewResponse | null>(null);
   const [cases, setCases] = useState<CaseItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [sandboxBusy, setSandboxBusy] = useState<"seed" | "reset" | null>(null);
   const [loadedAt, setLoadedAt] = useState<Date>(() => new Date());
   const [notice, setNotice] = useState<BannerNotice | null>(null);
+
+  const roles = authUser ? authUser.roles : [activeUserMeta.role];
+  const canManageSandbox = roles.some(
+    (r) => r.toUpperCase() === "ADMIN" || r.toUpperCase() === "ANALYST"
+  );
+  const isAdmin = roles.some((r) => r.toUpperCase() === "ADMIN");
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
@@ -117,6 +140,66 @@ export default function OverviewPage() {
     void loadOverview();
   }, [loadOverview, contextVersion]);
 
+  const handleTrySandboxSample = async () => {
+    setSandboxBusy("seed");
+    setNotice(null);
+    try {
+      if (demoEnv !== "SANDBOX") {
+        setDemoEnv("SANDBOX");
+      }
+      const res = await apiFetch<{
+        arInvoices: number;
+        apInvoiceLines: number;
+        pgBatches: number;
+        crContracts: number;
+      }>("/internal/v1/sandbox/seed-sample", {
+        method: "POST",
+        demoUser,
+        demoEnv: "SANDBOX",
+      });
+      setNotice({
+        type: "success",
+        title: "Data contoh Sandbox berhasil dimuat",
+        message: `${res.arInvoices} invoice AR, ${res.apInvoiceLines} tagihan AP, ${res.pgBatches} batch PG, dan ${res.crContracts} kontrak siap dipakai untuk latihan. Data Production tetap aman dan terpisah.`,
+      });
+      await loadOverview();
+    } catch (err) {
+      setNotice({
+        type: "error",
+        title: "Gagal memuat data contoh Sandbox",
+        message: err instanceof Error ? err.message : "Unknown error",
+      });
+    } finally {
+      setSandboxBusy(null);
+    }
+  };
+
+  const handleResetSandbox = async () => {
+    setSandboxBusy("reset");
+    setNotice(null);
+    try {
+      await apiFetch("/internal/v1/sandbox/reset", {
+        method: "POST",
+        demoUser,
+        demoEnv: "SANDBOX",
+      });
+      setNotice({
+        type: "success",
+        title: "Workspace Sandbox dikosongkan",
+        message: "Semua data latihan di Sandbox sudah dibersihkan.",
+      });
+      await loadOverview();
+    } catch (err) {
+      setNotice({
+        type: "error",
+        title: "Gagal mengosongkan Sandbox",
+        message: err instanceof Error ? err.message : "Unknown error",
+      });
+    } finally {
+      setSandboxBusy(null);
+    }
+  };
+
   const actorName = authUser ? authUser.userName : activeUserMeta.name;
   const openCases = cases.filter((c) => c.status !== "RESOLVED");
   const pg = data?.pg;
@@ -124,6 +207,18 @@ export default function OverviewPage() {
 
   const ar = data?.ar;
   const ap = data?.ap;
+  const isEmptyWorkspace = Boolean(
+    data &&
+      amount(ar?.totalFaceValue) === 0n &&
+      amount(ar?.unappliedCash) === 0n &&
+      amount(ap?.eligibleAmount) === 0n &&
+      amount(ap?.heldAmount) === 0n &&
+      amount(pg?.totalGross) === 0n &&
+      (cr?.compliantCount ?? 0) === 0 &&
+      (cr?.mismatchCount ?? 0) === 0 &&
+      (cr?.insufficientCount ?? 0) === 0 &&
+      (data.openCasesCount ?? openCases.length) === 0
+  );
   const toClear = [
     amount(ar?.unappliedCash) > 0n && {
       href: "/ar",
@@ -176,6 +271,179 @@ export default function OverviewPage() {
       </header>
 
       <StatusBanner notice={notice} onDismiss={() => setNotice(null)} />
+
+      {demoEnv === "SANDBOX" && canManageSandbox && (
+        <section className="rounded-2xl border border-warn-line bg-warn-soft/50 px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="h-9 w-9 rounded-lg bg-white border border-warn-line text-warn flex items-center justify-center shrink-0">
+              <FlaskConical className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-[14px] font-medium text-ink">
+                Mode Latihan (Sandbox) · {workspaceName}
+              </h2>
+              <p className="text-[13px] text-body mt-0.5">
+                Bebas klik, ajukan proposal, atau uji approval tanpa mengubah
+                data Production.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleTrySandboxSample()}
+              disabled={sandboxBusy !== null}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium transition-colors disabled:opacity-50"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {sandboxBusy === "seed" ? "Memuat..." : "Muat Data Contoh"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleResetSandbox()}
+              disabled={sandboxBusy !== null}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-line-strong bg-white hover:bg-subtle text-ink text-[13px] font-medium transition-colors disabled:opacity-50"
+            >
+              <RotateCcw className="h-3.5 w-3.5 text-muted" />
+              {sandboxBusy === "reset" ? "Mengosongkan..." : "Kosongkan Sandbox"}
+            </button>
+          </div>
+        </section>
+      )}
+
+      {!loading && isEmptyWorkspace && (
+        <section className="rounded-2xl border border-line bg-subtle/60 p-5 sm:p-7 space-y-5">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="space-y-1 max-w-2xl">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-accent-soft text-accent text-[12px] font-medium">
+                Panduan Mulai Cepat · {workspaceName}
+              </div>
+              <h2 className="text-[20px] font-medium tracking-tight text-ink">
+                Workspace {demoEnv === "SANDBOX" ? "Sandbox" : "Production"} masih
+                kosong — mulai dari sini
+              </h2>
+              <p className="text-[14px] text-muted leading-relaxed">
+                ReconcileOps mencocokkan invoice, mutasi bank, barang diterima,
+                dan settlement gateway secara otomatis dengan sistem persetujuan
+                2 orang (Maker &amp; Checker). Ikuti 3 langkah ini untuk mulai:
+              </p>
+            </div>
+            {canManageSandbox && (
+              <button
+                type="button"
+                onClick={() => void handleTrySandboxSample()}
+                disabled={sandboxBusy !== null}
+                className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-accent hover:bg-accent-hover text-white text-[14px] font-medium transition-colors disabled:opacity-50 shrink-0"
+              >
+                <FlaskConical className="h-4 w-4" />
+                {sandboxBusy === "seed"
+                  ? "Menyiapkan Sandbox..."
+                  : "Coba dulu dengan Data Contoh (Sandbox)"}
+              </button>
+            )}
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-3">
+            <div className="rounded-xl border border-line bg-white p-4 flex flex-col justify-between gap-3">
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2 text-[12px] font-medium text-accent">
+                  <Users className="h-4 w-4" />
+                  Langkah 1 · Tim &amp; Peran
+                </div>
+                <h3 className="text-[15px] font-medium text-ink">
+                  Tambah Analyst &amp; Reviewer
+                </h3>
+                <p className="text-[13px] text-muted leading-relaxed">
+                  <strong>Analyst (Maker)</strong> upload data &amp; ajukan
+                  pencocokan. <strong>Reviewer (Checker)</strong> memeriksa dan
+                  menyetujui. Pembuat proposal tidak bisa approve sendiri.
+                </p>
+              </div>
+              {isAdmin ? (
+                <Link
+                  href="/settings?tab=members"
+                  className="inline-flex items-center gap-1.5 text-[13px] font-medium text-accent hover:text-accent-hover"
+                >
+                  Kelola anggota tim &amp; nama workspace
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              ) : (
+                <span className="text-[12px] text-muted">
+                  Hubungi Admin untuk menambah anggota tim.
+                </span>
+              )}
+            </div>
+
+            <div className="rounded-xl border border-line bg-white p-4 flex flex-col justify-between gap-3">
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2 text-[12px] font-medium text-accent">
+                  <Upload className="h-4 w-4" />
+                  Langkah 2 · Masuknya Data
+                </div>
+                <h3 className="text-[15px] font-medium text-ink">
+                  Upload CSV, Excel, atau PDF/Foto
+                </h3>
+                <p className="text-[13px] text-muted leading-relaxed">
+                  Mulai dengan upload invoice penjualan + mutasi bank (AR), atau
+                  PO + tanda terima barang + tagihan vendor (AP). Template CSV
+                  sudah tersedia.
+                </p>
+              </div>
+              <Link
+                href="/ingestion"
+                className="inline-flex items-center gap-1.5 text-[13px] font-medium text-accent hover:text-accent-hover"
+              >
+                Buka halaman Ingestion
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+
+            <div className="rounded-xl border border-line bg-white p-4 flex flex-col justify-between gap-3">
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2 text-[12px] font-medium text-accent">
+                  <Sparkles className="h-4 w-4" />
+                  Langkah 3 · Pilih Modul
+                </div>
+                <h3 className="text-[15px] font-medium text-ink">
+                  Kenali 4 modul rekonsiliasi
+                </h3>
+                <ul className="text-[12.5px] text-muted space-y-1 leading-snug">
+                  <li>
+                    <strong className="text-ink">AR:</strong> Uang masuk bank vs
+                    Invoice penjualan (+ PPh 23)
+                  </li>
+                  <li>
+                    <strong className="text-ink">AP 3-Way:</strong> Tagihan
+                    vendor vs PO &amp; barang diterima
+                  </li>
+                  <li>
+                    <strong className="text-ink">PG:</strong> Payout payment
+                    gateway vs mutasi bank
+                  </li>
+                  <li>
+                    <strong className="text-ink">Contracts:</strong> Tagihan vs
+                    tarif kontrak disepakati
+                  </li>
+                </ul>
+              </div>
+              <div className="flex flex-wrap gap-3 text-[13px] font-medium">
+                <Link href="/ar" className="text-accent hover:underline">
+                  AR
+                </Link>
+                <Link href="/ap" className="text-accent hover:underline">
+                  AP
+                </Link>
+                <Link href="/pg" className="text-accent hover:underline">
+                  PG
+                </Link>
+                <Link href="/contracts" className="text-accent hover:underline">
+                  Contracts
+                </Link>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {loading && !data ? (
         <div className="space-y-6">

@@ -533,7 +533,7 @@ export default function ArWorkbenchPage() {
             AR Workbench
           </h1>
           <p className="text-[14px] text-muted mt-0.5">
-            Apply bank receipts to sales invoices. Every proposal is approved by a Reviewer.
+            Piutang &amp; uang masuk — cocokkan mutasi bank ke invoice penjualan (termasuk potongan PPh 23 &amp; biaya admin), lalu setujui oleh Reviewer.
           </p>
         </div>
         <div className="flex items-center gap-2">
