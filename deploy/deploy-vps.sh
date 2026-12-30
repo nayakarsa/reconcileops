@@ -3,7 +3,7 @@ set -euo pipefail
 
 VPS_HOST="${VPS_HOST:-myvps}"
 REMOTE_DIR="/opt/reconcileops"
-LOCAL_DIR="/home/goy/project/reconcileops"
+LOCAL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 echo "[1/4] Syncing ReconcileOps source to ${VPS_HOST}:${REMOTE_DIR} ..."
 rsync -az --delete \
