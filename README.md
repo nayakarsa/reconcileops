@@ -110,6 +110,12 @@ Health check endpoints:
 
 ---
 
+## Contributing & Security Reports
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to get started. Report security problems privately, as described in [SECURITY.md](SECURITY.md).
+
+---
+
 ## License
 
 Copyright (C) 2026 Nayakarsa
