@@ -11,9 +11,10 @@ import {
   FileCheck2,
   Hash,
   Info,
-  Scale,
   ShieldCheck,
 } from "lucide-react";
+import { BrandMark } from "@/components/BrandLogo";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import {
   ApiError,
   SHOW_DEMO_UI,
@@ -127,19 +128,18 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-white grid grid-cols-1 lg:grid-cols-12">
-      {/* Left White Column */}
-      <div className="lg:col-span-5 bg-white flex flex-col justify-between px-6 sm:px-12 py-8 lg:border-r lg:border-line">
-        {/* Top Logo */}
-        <div>
+    <div className="min-h-dvh bg-white grid grid-cols-1 lg:grid-cols-12">
+      {/* Right White Sign-In Column (first on mobile, right on desktop) */}
+      <div className="lg:order-2 lg:col-span-5 bg-white flex flex-col justify-between px-6 sm:px-12 py-8 lg:border-l lg:border-line">
+        {/* Top Logo + Theme Toggle */}
+        <div className="flex items-center justify-between gap-2">
           <Link href="/" className="inline-flex items-center gap-2.5">
-            <div className="h-8 w-8 rounded-lg bg-ink text-white flex items-center justify-center">
-              <Scale className="h-4 w-4" />
-            </div>
+            <BrandMark size="md" />
             <span className="text-[16px] font-medium tracking-tight text-ink">
               ReconcileOps
             </span>
           </Link>
+          <ThemeToggle />
         </div>
 
         {/* Center Auth Form */}
@@ -184,12 +184,14 @@ export default function LoginPage() {
                 </label>
                 <input
                   id="auth-name"
+                  name="name"
                   type="text"
+                  autoComplete="name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Budi Santoso"
                   required
-                  className="w-full h-10 rounded-lg border border-line-strong bg-white px-3 text-[14px] text-ink placeholder:text-muted focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/15"
+                  className="w-full h-10 rounded-lg border border-line-strong bg-white px-3 text-[14px] text-ink placeholder:text-muted focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
                 />
               </div>
             )}
@@ -203,13 +205,15 @@ export default function LoginPage() {
               </label>
               <input
                 id="auth-email"
+                name="email"
                 type="email"
                 autoComplete="email"
+                spellCheck={false}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="analyst@reconcileops.id"
                 required
-                className="w-full h-10 rounded-lg border border-line-strong bg-white px-3 text-[14px] text-ink placeholder:text-muted focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/15"
+                className="w-full h-10 rounded-lg border border-line-strong bg-white px-3 text-[14px] text-ink placeholder:text-muted focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
               />
             </div>
 
@@ -223,6 +227,7 @@ export default function LoginPage() {
               <div className="relative">
                 <input
                   id="auth-password"
+                  name="password"
                   type={showPassword ? "text" : "password"}
                   autoComplete={
                     mode === "login" ? "current-password" : "new-password"
@@ -232,7 +237,7 @@ export default function LoginPage() {
                   placeholder="••••••••••••"
                   required
                   minLength={mode === "register" ? 8 : 1}
-                  className="w-full h-10 rounded-lg border border-line-strong bg-white pl-3 pr-10 text-[14px] text-ink placeholder:text-muted focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/15"
+                  className="w-full h-10 rounded-lg border border-line-strong bg-white pl-3 pr-10 text-[14px] text-ink placeholder:text-muted focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
                 />
                 <button
                   type="button"
@@ -298,8 +303,8 @@ export default function LoginPage() {
             >
               {submitting
                 ? mode === "login"
-                  ? "Signing in..."
-                  : "Creating account..."
+                  ? "Signing in…"
+                  : "Creating account…"
                 : mode === "login"
                 ? "Sign in"
                 : "Create account"}
@@ -325,7 +330,7 @@ export default function LoginPage() {
                       key={card.email}
                       type="button"
                       onClick={() => handleQuickFill(card)}
-                      className={`text-left rounded-lg border px-3 py-2.5 transition-all relative ${
+                      className={`text-left rounded-lg border px-3 py-2.5 transition-colors relative ${
                         selected
                           ? "border-accent bg-accent-soft ring-1 ring-accent/20"
                           : "border-line bg-white hover:border-line-strong hover:bg-subtle"
@@ -398,13 +403,13 @@ export default function LoginPage() {
         </div>
       </div>
 
-      {/* Right Ink Visual Panel */}
-      <div className="hidden lg:flex lg:col-span-7 bg-ink flex-col justify-center px-14 py-12">
+      {/* Left Cool-Slate Visual Panel */}
+      <div className="hidden lg:flex lg:order-1 lg:col-span-7 bg-canvas flex-col justify-center px-14 py-12">
         <div className="max-w-[560px] mx-auto w-full">
-          <h2 className="text-[38px] font-medium tracking-[-0.03em] text-white leading-[1.1]">
+          <h2 className="text-[38px] font-medium tracking-[-0.03em] text-ink leading-[1.1]">
             Every rupiah, traced to its source.
           </h2>
-          <p className="text-[16px] text-white/70 mt-4 leading-relaxed max-w-[460px]">
+          <p className="text-[16px] text-body mt-4 leading-relaxed max-w-[460px]">
             Bank credits, invoices, gateway settlements and contracts are matched
             deterministically, then approved by a second person.
           </p>
@@ -413,7 +418,7 @@ export default function LoginPage() {
           <div className="mt-10 relative">
             <div className="grid grid-cols-12 items-center gap-2">
               {/* Source Bank Credit Card */}
-              <div className="col-span-5 rounded-2xl bg-white p-4">
+              <div className="col-span-5 rounded-2xl bg-white border border-line shadow-[0_1px_2px_rgba(20,22,31,0.05)] p-4">
                 <div className="text-[11px] font-medium text-muted">
                   Bank credit, BCA
                 </div>
@@ -434,28 +439,31 @@ export default function LoginPage() {
                   viewBox="0 0 100 160"
                   className="w-full h-36 overflow-visible"
                   fill="none"
+                  aria-hidden="true"
                 >
                   <path
                     d="M 0 80 C 35 80, 55 32, 100 32"
-                    stroke="#A9B6F8"
+                    stroke="#3352E8"
+                    strokeOpacity="0.45"
                     strokeWidth="1.5"
                     strokeDasharray="3 3"
                   />
                   <path
                     d="M 0 80 C 35 80, 55 128, 100 128"
-                    stroke="#A9B6F8"
+                    stroke="#3352E8"
+                    strokeOpacity="0.45"
                     strokeWidth="1.5"
                     strokeDasharray="3 3"
                   />
                 </svg>
-                <span className="absolute px-2.5 py-1 rounded-full bg-accent text-white text-[11px] font-medium whitespace-nowrap">
+                <span className="absolute px-2.5 py-1 rounded-full bg-accent text-white text-[11px] font-medium whitespace-nowrap shadow-sm">
                   Tier 1 split
                 </span>
               </div>
 
               {/* Target Invoices */}
               <div className="col-span-5 space-y-4">
-                <div className="rounded-2xl bg-white p-4">
+                <div className="rounded-2xl bg-white border border-line border-l-2 border-l-good shadow-[0_1px_2px_rgba(20,22,31,0.05)] p-4">
                   <div className="text-[11px] font-medium text-muted">
                     Invoice
                   </div>
@@ -470,7 +478,7 @@ export default function LoginPage() {
                   </div>
                 </div>
 
-                <div className="rounded-2xl bg-white p-4">
+                <div className="rounded-2xl bg-white border border-line border-l-2 border-l-warn-solid shadow-[0_1px_2px_rgba(20,22,31,0.05)] p-4">
                   <div className="text-[11px] font-medium text-muted">
                     Invoice
                   </div>
@@ -487,9 +495,10 @@ export default function LoginPage() {
               </div>
             </div>
 
-            {/* Awaiting Reviewer Status Bar */}
-            <div className="mt-8 rounded-2xl bg-white px-4 py-3 flex items-center gap-3">
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-warn-soft text-warn text-[12px] font-medium shrink-0">
+            {/* Awaiting Reviewer Status Bar (Maker-Checker grammar) */}
+            <div className="mt-8 rounded-2xl bg-white border surface-proposed px-4 py-3 flex items-center gap-3">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-accent-soft text-accent border border-dashed border-accent-line text-[12px] font-medium shrink-0">
+                <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
                 Awaiting reviewer
               </span>
               <span className="text-[14px] text-body truncate">
@@ -499,17 +508,17 @@ export default function LoginPage() {
           </div>
 
           {/* Bottom Trust Strip */}
-          <div className="mt-8 flex flex-wrap items-center gap-6 text-[14px] text-white/75">
+          <div className="mt-8 flex flex-wrap items-center gap-6 text-[13.5px] text-body">
             <span className="inline-flex items-center gap-1.5">
-              <ShieldCheck className="h-4 w-4 text-accent-line" />
+              <ShieldCheck className="h-4 w-4 text-accent" aria-hidden="true" />
               Maker-checker approvals
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <FileCheck2 className="h-4 w-4 text-accent-line" />
+              <FileCheck2 className="h-4 w-4 text-accent" aria-hidden="true" />
               Append-only audit trail
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <Hash className="h-4 w-4 text-accent-line" />
+              <Hash className="h-4 w-4 text-accent" aria-hidden="true" />
               Integer IDR amounts
             </span>
           </div>

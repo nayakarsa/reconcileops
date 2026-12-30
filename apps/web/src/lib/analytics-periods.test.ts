@@ -21,3 +21,11 @@ test("buildWibAnalyticsPeriods rolls over to next month/year on UTC+7 boundary",
   assert.equal(res.defaultLabel, "1 Jan 2027");
   assert.equal(res.options[3].value, "2026-12-01..2026-12-31");
 });
+
+test("buildWibAnalyticsPeriods deduplicates identical ranges on the 30th of a month", () => {
+  // 2026-12-30 04:00 UTC = 2026-12-30 11:00 WIB -> MTD and Last 30 days both equal 2026-12-01..2026-12-30
+  const res = buildWibAnalyticsPeriods(new Date("2026-12-30T04:00:00.000Z"));
+  const values = res.options.map((o) => o.value);
+  assert.equal(new Set(values).size, values.length);
+  assert.equal(values[0], "2026-12-01..2026-12-30");
+});

@@ -49,11 +49,11 @@ const ASSIGNABLE_ROLES: AssignableRole[] = [
 ];
 
 const ROLE_HINTS: Record<AssignableRole, string> = {
-  ANALYST: "Maker — upload data & ajukan pencocokan",
-  REVIEWER: "Checker — periksa & setujui proposal",
-  ADMIN: "Admin — kelola tim, profil & kebijakan",
-  VIEWER: "Auditor — hanya lihat data & audit log",
-  DEVELOPER: "Integrasi — API key, webhook & flow",
+  ANALYST: "Maker — upload data and propose matches",
+  REVIEWER: "Checker — verify and approve proposals",
+  ADMIN: "Admin — manage members, workspace profile, and policies",
+  VIEWER: "Auditor — read-only access to ledgers and audit log",
+  DEVELOPER: "Integration — API keys, webhooks, and automation flows",
 };
 
 function formatRoundingLabel(p: RoundingPolicy): string {
@@ -553,8 +553,8 @@ export default function SettingsPoliciesPage() {
                 if (trimmed.length < 2) {
                   setNotice({
                     type: "error",
-                    title: "Nama workspace terlalu pendek",
-                    message: "Masukkan minimal 2 karakter untuk nama perusahaan/workspace.",
+                    title: "Workspace name is too short",
+                    message: "Enter at least 2 characters for your company or workspace name.",
                   });
                   return;
                 }
@@ -573,13 +573,13 @@ export default function SettingsPoliciesPage() {
                   setWorkspaceName(res.workspaceName);
                   setNotice({
                     type: "success",
-                    title: "Profil workspace diperbarui",
-                    message: `Nama workspace sekarang: ${res.workspaceName}`,
+                    title: "Workspace profile updated",
+                    message: `Workspace name is now: ${res.workspaceName}`,
                   });
                 } catch (err) {
                   setNotice({
                     type: "error",
-                    title: "Gagal memperbarui nama workspace",
+                    title: "Could not update workspace name",
                     message: err instanceof Error ? err.message : "Unknown error",
                   });
                 } finally {
@@ -593,21 +593,22 @@ export default function SettingsPoliciesPage() {
                   htmlFor="workspace-name-input"
                   className="inline-flex items-center gap-1.5 text-[14px] font-medium text-ink"
                 >
-                  <Building2 className="h-4 w-4 text-accent" />
-                  Nama Perusahaan / Workspace
+                  <Building2 className="h-4 w-4 text-accent" aria-hidden="true" />
+                  Company / Workspace Name
                 </label>
                 <p className="text-[13px] text-muted">
-                  Tampil di header aplikasi dan halaman persetujuan anggota baru.
+                  Displayed in the app header and on the pending-approval screen for new members.
                 </p>
                 <input
                   id="workspace-name-input"
+                  name="workspaceName"
                   type="text"
                   minLength={2}
                   maxLength={80}
                   value={workspaceNameDraft}
                   onChange={(e) => setWorkspaceNameDraft(e.target.value)}
-                  placeholder="Contoh: PT Nayakarsa Utama"
-                  className="w-full max-w-md h-9 rounded-lg border border-line-strong bg-white px-3 text-[14px] text-ink focus:outline-none focus:border-accent"
+                  placeholder="e.g. PT Nayakarsa Utama"
+                  className="w-full max-w-md h-9 rounded-lg border border-line-strong bg-white px-3 text-[14px] text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
                 />
               </div>
               <button
@@ -619,8 +620,8 @@ export default function SettingsPoliciesPage() {
                 className="inline-flex items-center h-9 px-4 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium transition-colors disabled:opacity-50"
               >
                 {busyKey === "workspace-profile"
-                  ? "Menyimpan..."
-                  : "Simpan nama workspace"}
+                  ? "Saving…"
+                  : "Save workspace name"}
               </button>
             </form>
           )}
@@ -693,7 +694,7 @@ export default function SettingsPoliciesPage() {
                         type="text"
                         value={amountToleranceIdr}
                         onChange={(e) => setAmountToleranceIdr(e.target.value)}
-                        className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] font-mono text-ink focus:outline-none focus:border-accent"
+                        className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] font-mono text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
                       />
                     </td>
                   </tr>
@@ -719,7 +720,7 @@ export default function SettingsPoliciesPage() {
                         onChange={(e) =>
                           setRoundingPolicy(e.target.value as RoundingPolicy)
                         }
-                        className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink focus:outline-none focus:border-accent"
+                        className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
                       >
                         <option value="QUARANTINE_FRACTIONAL">
                           Quarantine fractional
@@ -750,7 +751,7 @@ export default function SettingsPoliciesPage() {
                         onChange={(e) =>
                           setApiBatchMode(e.target.value as ApiBatchMode)
                         }
-                        className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink focus:outline-none focus:border-accent"
+                        className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
                       >
                         <option value="QUARANTINE_INVALID">
                           Quarantine invalid
@@ -842,7 +843,7 @@ export default function SettingsPoliciesPage() {
                 value={changeReason}
                 onChange={(e) => setChangeReason(e.target.value)}
                 placeholder="Why is this change needed?"
-                className="flex-1 min-w-[240px] h-10 rounded-lg border border-line-strong bg-white px-3.5 text-[14px] text-ink placeholder:text-muted focus:outline-none focus:border-accent"
+                className="flex-1 min-w-[240px] h-10 rounded-lg border border-line-strong bg-white px-3.5 text-[14px] text-ink placeholder:text-muted focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
                 required
               />
               <button
@@ -852,7 +853,7 @@ export default function SettingsPoliciesPage() {
               >
                 <Send className="h-3.5 w-3.5" />
                 {busyKey === "propose-policy"
-                  ? "Submitting..."
+                  ? "Submitting…"
                   : "Propose change"}
               </button>
             </div>
@@ -992,7 +993,7 @@ export default function SettingsPoliciesPage() {
             <>
               <div className="px-5 py-3 border-b border-line bg-subtle flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[13px] text-muted">
-                  Tambah anggota langsung aktif, atau setujui akun yang baru mendaftar.
+                  Add active team members directly, or approve newly registered accounts.
                 </span>
                 <div className="flex items-center gap-3">
                   <button
@@ -1000,8 +1001,8 @@ export default function SettingsPoliciesPage() {
                     onClick={() => setShowAddMember((v) => !v)}
                     className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium transition-colors"
                   >
-                    <UserPlus className="h-3.5 w-3.5" />
-                    {showAddMember ? "Tutup form" : "Tambah anggota"}
+                    <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                    {showAddMember ? "Close form" : "Add member"}
                   </button>
                   <button
                     type="button"
@@ -1009,7 +1010,7 @@ export default function SettingsPoliciesPage() {
                     disabled={adminUsersLoading}
                     className="text-[13px] font-medium text-accent hover:text-accent-hover disabled:opacity-50"
                   >
-                    {adminUsersLoading ? "Refreshing..." : "Refresh"}
+                    {adminUsersLoading ? "Refreshing…" : "Refresh"}
                   </button>
                 </div>
               </div>
@@ -1036,8 +1037,8 @@ export default function SettingsPoliciesPage() {
                       );
                       setNotice({
                         type: "success",
-                        title: `Anggota ${res.user.name} berhasil ditambahkan`,
-                        message: `Akun ${res.user.email} (${newMemberRole}) langsung aktif dan siap login.`,
+                        title: `Added ${res.user.name}`,
+                        message: `${res.user.email} (${newMemberRole}) is active and ready to sign in.`,
                       });
                       setNewMemberName("");
                       setNewMemberEmail("");
@@ -1048,7 +1049,7 @@ export default function SettingsPoliciesPage() {
                     } catch (err) {
                       setNotice({
                         type: "error",
-                        title: "Gagal menambahkan anggota",
+                        title: "Could not add member",
                         message:
                           err instanceof Error ? err.message : "Unknown error",
                       });
@@ -1060,56 +1061,66 @@ export default function SettingsPoliciesPage() {
                 >
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     <div>
-                      <label className="block text-[12px] font-medium text-muted mb-1">
-                        Nama lengkap
+                      <label htmlFor="new-member-name" className="block text-[12px] font-medium text-muted mb-1">
+                        Full name
                       </label>
                       <input
+                        id="new-member-name"
+                        name="memberName"
                         type="text"
                         required
                         minLength={2}
                         value={newMemberName}
                         onChange={(e) => setNewMemberName(e.target.value)}
                         placeholder="Budi Santoso"
-                        className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink focus:outline-none focus:border-accent"
+                        className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
                       />
                     </div>
                     <div>
-                      <label className="block text-[12px] font-medium text-muted mb-1">
-                        Email
+                      <label htmlFor="new-member-email" className="block text-[12px] font-medium text-muted mb-1">
+                        Work email
                       </label>
                       <input
+                        id="new-member-email"
+                        name="memberEmail"
                         type="email"
+                        spellCheck={false}
                         required
                         value={newMemberEmail}
                         onChange={(e) => setNewMemberEmail(e.target.value)}
-                        placeholder="budi@perusahaan.id"
-                        className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink focus:outline-none focus:border-accent"
+                        placeholder="budi@company.id"
+                        className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
                       />
                     </div>
                     <div>
-                      <label className="block text-[12px] font-medium text-muted mb-1">
-                        Password awal (min 8 karakter)
+                      <label htmlFor="new-member-password" className="block text-[12px] font-medium text-muted mb-1">
+                        Initial password (min 8 chars)
                       </label>
                       <input
+                        id="new-member-password"
+                        name="memberPassword"
                         type="password"
+                        autoComplete="new-password"
                         required
                         minLength={8}
                         value={newMemberPassword}
                         onChange={(e) => setNewMemberPassword(e.target.value)}
-                        placeholder="Minimal 8 karakter"
-                        className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink focus:outline-none focus:border-accent"
+                        placeholder="At least 8 characters"
+                        className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
                       />
                     </div>
                     <div>
-                      <label className="block text-[12px] font-medium text-muted mb-1">
-                        Peran (Role)
+                      <label htmlFor="new-member-role" className="block text-[12px] font-medium text-muted mb-1">
+                        Role
                       </label>
                       <select
+                        id="new-member-role"
+                        name="memberRole"
                         value={newMemberRole}
                         onChange={(e) =>
                           setNewMemberRole(e.target.value as AssignableRole)
                         }
-                        className="w-full h-9 rounded-lg border border-line-strong bg-white px-2.5 text-[13px] font-medium text-ink focus:outline-none focus:border-accent"
+                        className="w-full h-9 rounded-lg border border-line-strong bg-white px-2.5 text-[13px] font-medium text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
                       >
                         {ASSIGNABLE_ROLES.map((r) => (
                           <option key={r} value={r}>
@@ -1128,10 +1139,10 @@ export default function SettingsPoliciesPage() {
                       disabled={busyKey === "create-member"}
                       className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium transition-colors disabled:opacity-50"
                     >
-                      <UserPlus className="h-3.5 w-3.5" />
+                      <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
                       {busyKey === "create-member"
-                        ? "Menambahkan..."
-                        : "Buat akun anggota"}
+                        ? "Adding…"
+                        : "Create member account"}
                     </button>
                   </div>
                 </form>
@@ -1159,7 +1170,7 @@ export default function SettingsPoliciesPage() {
                           colSpan={5}
                           className="py-8 px-5 text-center text-muted"
                         >
-                          Loading workspace users...
+                          Loading workspace users…
                         </td>
                       </tr>
                     ) : adminUsers.length === 0 ? (
@@ -1223,7 +1234,7 @@ export default function SettingsPoliciesPage() {
                                     [u.id]: e.target.value as AssignableRole,
                                   }))
                                 }
-                                className="h-8 rounded-lg border border-line-strong bg-white px-2.5 text-[13px] font-medium text-ink focus:outline-none focus:border-accent"
+                                className="h-8 rounded-lg border border-line-strong bg-white px-2.5 text-[13px] font-medium text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
                               >
                                 {ASSIGNABLE_ROLES.map((role) => (
                                   <option key={role} value={role}>
@@ -1240,7 +1251,7 @@ export default function SettingsPoliciesPage() {
                                   disabled={saving || toggling}
                                   className="inline-flex items-center h-8 px-3 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium transition-colors disabled:opacity-50"
                                 >
-                                  {saving ? "Saving..." : "Save role"}
+                                  {saving ? "Saving…" : "Save role"}
                                 </button>
                                 {isActive ? (
                                   <button
@@ -1258,7 +1269,7 @@ export default function SettingsPoliciesPage() {
                                     }
                                     className="inline-flex items-center h-8 px-3 rounded-lg border border-bad-line bg-bad-soft text-bad hover:bg-bad-soft text-[13px] font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                                   >
-                                    {toggling ? "Updating..." : "Deactivate"}
+                                    {toggling ? "Updating…" : "Deactivate"}
                                   </button>
                                 ) : (
                                   <button
@@ -1269,7 +1280,7 @@ export default function SettingsPoliciesPage() {
                                     disabled={saving || toggling}
                                     className="inline-flex items-center h-8 px-3 rounded-lg border border-good-line bg-good-soft text-good hover:bg-good-soft text-[13px] font-medium transition-colors disabled:opacity-50"
                                   >
-                                    {toggling ? "Updating..." : "Activate"}
+                                    {toggling ? "Updating…" : "Activate"}
                                   </button>
                                 )}
                                 <button
@@ -1347,7 +1358,7 @@ export default function SettingsPoliciesPage() {
                       value={adminResetNewPassword}
                       onChange={(e) => setAdminResetNewPassword(e.target.value)}
                       placeholder="Enter strong new password"
-                      className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink focus:outline-none focus:border-accent"
+                      className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
                     />
                   </div>
                   <button
@@ -1356,7 +1367,7 @@ export default function SettingsPoliciesPage() {
                     className="h-9 px-4 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium disabled:opacity-50"
                   >
                     {busyKey === `reset-pw-${resetTargetUser.id}`
-                      ? "Resetting..."
+                      ? "Resetting…"
                       : "Confirm reset"}
                   </button>
                   <button
@@ -1467,7 +1478,7 @@ export default function SettingsPoliciesPage() {
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 autoComplete="current-password"
-                className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink focus:outline-none focus:border-accent"
+                className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
               />
             </div>
             <div>
@@ -1481,21 +1492,23 @@ export default function SettingsPoliciesPage() {
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 autoComplete="new-password"
-                className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink focus:outline-none focus:border-accent"
+                className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
               />
             </div>
             <div>
-              <label className="block text-[13px] font-medium text-ink mb-1">
-                Konfirmasi password baru
+              <label htmlFor="confirm-new-password" className="block text-[13px] font-medium text-ink mb-1">
+                Confirm new password
               </label>
               <input
+                id="confirm-new-password"
+                name="confirmPassword"
                 type="password"
                 required
                 minLength={8}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 autoComplete="new-password"
-                className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink focus:outline-none focus:border-accent"
+                className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
               />
             </div>
             <button
@@ -1503,10 +1516,10 @@ export default function SettingsPoliciesPage() {
               disabled={busyKey === "change-own-password"}
               className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium transition-colors disabled:opacity-50"
             >
-              <KeyRound className="h-3.5 w-3.5" />
+              <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
               {busyKey === "change-own-password"
-                ? "Menyimpan..."
-                : "Ganti password"}
+                ? "Saving…"
+                : "Update password"}
             </button>
           </form>
         </div>

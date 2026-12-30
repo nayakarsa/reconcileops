@@ -14,6 +14,7 @@ import {
 import {
   ApiError,
   apiFetch,
+  formatEnumLabel,
   formatIdr,
   formatJakartaTime,
   type ContractVersion,
@@ -27,6 +28,8 @@ import {
 } from "@/lib/proposal-helpers";
 import { useDemoContext } from "@/components/DemoContext";
 import { StatusBanner, type BannerNotice } from "@/components/StatusBanner";
+import { GovernanceBadge, Sheet, governanceRowClass } from "@/components/ui/primitives";
+import { ReconcileFlowBar } from "@/components/ui/ReconcileFlowBar";
 import { KpiStripSkeleton, TableCardSkeleton } from "@/components/Skeleton";
 
 type CrTab = "findings" | "versions" | "proposals";
@@ -367,7 +370,7 @@ export default function ContractsCrPage() {
             Contracts
           </h1>
           <p className="text-[14px] text-muted mt-0.5">
-            Audit tagihan kontrak — cek apakah nominal invoice sesuai tarif &amp; periode kontrak yang disetujui (temuan tidak otomatis mengubah ledger AR).
+            Audit billed invoices against approved contract rates and effective periods — findings never mutate the AR ledger automatically.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -382,11 +385,11 @@ export default function ContractsCrPage() {
           </button>
           <button
             type="button"
-            onClick={() => setShowCreateForm((v) => !v)}
+            onClick={() => setShowCreateForm(true)}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-line-strong bg-white text-[13px] font-medium text-ink hover:bg-subtle transition-colors"
           >
-            <Plus className="h-3.5 w-3.5 text-muted" />
-            {showCreateForm ? "Close draft" : "New draft"}
+            <Plus className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+            New draft
           </button>
           <button
             type="button"
@@ -394,8 +397,8 @@ export default function ContractsCrPage() {
             disabled={busyKey === "run-check"}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium disabled:opacity-50 transition-colors"
           >
-            <Play className="h-3.5 w-3.5 fill-current" />
-            {busyKey === "run-check" ? "Checking..." : "Run contract check"}
+            <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+            {busyKey === "run-check" ? "Checking…" : "Run contract check"}
           </button>
         </div>
       </div>
@@ -450,141 +453,239 @@ export default function ContractsCrPage() {
         </div>
       </div>
 
-      {/* Collapsible New Draft Contract Form */}
-      {showCreateForm && (
-        <form
-          onSubmit={handleCreateDraft}
-          className="rounded-2xl border border-line bg-white p-5 space-y-4"
-        >
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-medium text-ink">
-                New draft contract version
+      {/* Slide-Over Sheet for New Draft Contract */}
+      <Sheet
+        open={showCreateForm}
+        onClose={() => setShowCreateForm(false)}
+        title="New draft contract version"
+        description="Created in Review required status. Overlapping approved effective periods are rejected automatically."
+      >
+        <form onSubmit={handleCreateDraft} className="flex flex-col h-full">
+          <div className="p-6 space-y-6 flex-1">
+            {/* Section 1: Contract Identity */}
+            <div className="space-y-3">
+              <h3 className="text-[12.5px] font-medium text-muted">
+                Contract identity
               </h3>
-              <p className="text-[13px] text-muted">
-                Created in Review required status. Overlapping approved periods are blocked with HTTP 409.
-              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label
+                    htmlFor="draft-contract-ref"
+                    className="block text-[13px] font-medium text-ink mb-1"
+                  >
+                    Contract reference
+                  </label>
+                  <input
+                    id="draft-contract-ref"
+                    type="text"
+                    value={contractRef}
+                    onChange={(e) => setContractRef(e.target.value)}
+                    className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] font-mono text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                    required
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="draft-counterparty-key"
+                    className="block text-[13px] font-medium text-ink mb-1"
+                  >
+                    Counterparty key
+                  </label>
+                  <input
+                    id="draft-counterparty-key"
+                    type="text"
+                    value={counterpartyKey}
+                    onChange={(e) => setCounterpartyKey(e.target.value)}
+                    className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] font-mono text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                    required
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Section 2: Effective Period */}
+            <div className="space-y-3 pt-4 border-t border-line">
+              <h3 className="text-[12.5px] font-medium text-muted">
+                Effective period
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label
+                    htmlFor="draft-effective-from"
+                    className="block text-[13px] font-medium text-ink mb-1"
+                  >
+                    Effective from
+                  </label>
+                  <input
+                    id="draft-effective-from"
+                    type="date"
+                    value={effectiveFrom}
+                    onChange={(e) => setEffectiveFrom(e.target.value)}
+                    className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] font-mono text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                    required
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="draft-effective-to"
+                    className="block text-[13px] font-medium text-ink mb-1"
+                  >
+                    Effective to
+                  </label>
+                  <input
+                    id="draft-effective-to"
+                    type="date"
+                    value={effectiveTo}
+                    onChange={(e) => setEffectiveTo(e.target.value)}
+                    className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] font-mono text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                    required
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Section 3: Pricing & Evidence */}
+            <div className="space-y-3 pt-4 border-t border-line">
+              <h3 className="text-[12.5px] font-medium text-muted">
+                Pricing term &amp; source evidence
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label
+                    htmlFor="draft-item-key"
+                    className="block text-[13px] font-medium text-ink mb-1"
+                  >
+                    Item key
+                  </label>
+                  <input
+                    id="draft-item-key"
+                    type="text"
+                    value={itemKey}
+                    onChange={(e) => setItemKey(e.target.value)}
+                    className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] font-mono text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                    required
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="draft-fixed-fee"
+                    className="block text-[13px] font-medium text-ink mb-1"
+                  >
+                    Fixed fee (IDR)
+                  </label>
+                  <input
+                    id="draft-fixed-fee"
+                    type="text"
+                    inputMode="numeric"
+                    value={priceIdr}
+                    onChange={(e) => setPriceIdr(e.target.value)}
+                    className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] font-mono text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                    required
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                <div>
+                  <label
+                    htmlFor="draft-evidence-page"
+                    className="block text-[13px] font-medium text-ink mb-1"
+                  >
+                    Evidence page
+                  </label>
+                  <input
+                    id="draft-evidence-page"
+                    type="number"
+                    min={1}
+                    value={pageNum}
+                    onChange={(e) => setPageNum(e.target.value)}
+                    className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] font-mono text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                    required
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label
+                    htmlFor="draft-verbatim-quote"
+                    className="block text-[13px] font-medium text-ink mb-1"
+                  >
+                    Verbatim clause quote
+                  </label>
+                  <textarea
+                    id="draft-verbatim-quote"
+                    rows={3}
+                    value={quoteText}
+                    onChange={(e) => setQuoteText(e.target.value)}
+                    className="w-full rounded-lg border border-line-strong bg-white px-3 py-2 text-[13px] text-ink leading-relaxed focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                    required
+                  />
+                </div>
+              </div>
             </div>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-            <div>
-              <label className="block text-[12px] font-medium text-muted mb-1">
-                Contract ref
-              </label>
-              <input
-                type="text"
-                value={contractRef}
-                onChange={(e) => setContractRef(e.target.value)}
-                className="w-full rounded-lg border border-line-strong px-3 py-2 text-[13px] font-mono text-ink focus:outline-none focus:border-accent"
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-[12px] font-medium text-muted mb-1">
-                Counterparty key
-              </label>
-              <input
-                type="text"
-                value={counterpartyKey}
-                onChange={(e) => setCounterpartyKey(e.target.value)}
-                className="w-full rounded-lg border border-line-strong px-3 py-2 text-[13px] font-mono text-ink focus:outline-none focus:border-accent"
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-[12px] font-medium text-muted mb-1">
-                Effective from
-              </label>
-              <input
-                type="date"
-                value={effectiveFrom}
-                onChange={(e) => setEffectiveFrom(e.target.value)}
-                className="w-full rounded-lg border border-line-strong px-3 py-2 text-[13px] font-mono text-ink focus:outline-none focus:border-accent"
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-[12px] font-medium text-muted mb-1">
-                Effective to
-              </label>
-              <input
-                type="date"
-                value={effectiveTo}
-                onChange={(e) => setEffectiveTo(e.target.value)}
-                className="w-full rounded-lg border border-line-strong px-3 py-2 text-[13px] font-mono text-ink focus:outline-none focus:border-accent"
-                required
-              />
-            </div>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-            <div>
-              <label className="block text-[12px] font-medium text-muted mb-1">
-                Item key
-              </label>
-              <input
-                type="text"
-                value={itemKey}
-                onChange={(e) => setItemKey(e.target.value)}
-                className="w-full rounded-lg border border-line-strong px-3 py-2 text-[13px] font-mono text-ink focus:outline-none focus:border-accent"
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-[12px] font-medium text-muted mb-1">
-                Fixed fee (IDR)
-              </label>
-              <input
-                type="text"
-                value={priceIdr}
-                onChange={(e) => setPriceIdr(e.target.value)}
-                className="w-full rounded-lg border border-line-strong px-3 py-2 text-[13px] font-mono text-ink focus:outline-none focus:border-accent"
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-[12px] font-medium text-muted mb-1">
-                Evidence page
-              </label>
-              <input
-                type="number"
-                min={1}
-                value={pageNum}
-                onChange={(e) => setPageNum(e.target.value)}
-                className="w-full rounded-lg border border-line-strong px-3 py-2 text-[13px] font-mono text-ink focus:outline-none focus:border-accent"
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-[12px] font-medium text-muted mb-1">
-                Verbatim quote
-              </label>
-              <input
-                type="text"
-                value={quoteText}
-                onChange={(e) => setQuoteText(e.target.value)}
-                className="w-full rounded-lg border border-line-strong px-3 py-2 text-[13px] text-ink focus:outline-none focus:border-accent"
-                required
-              />
-            </div>
-          </div>
-          <div className="flex justify-end gap-2">
+
+          <div className="px-6 py-4 border-t border-line bg-subtle/50 flex items-center justify-end gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setShowCreateForm(false)}
-              className="px-3.5 py-2 rounded-lg border border-line-strong bg-white text-[13px] font-medium text-ink hover:bg-subtle"
+              className="h-9 px-3.5 rounded-lg border border-line-strong bg-white text-[13px] font-medium text-ink hover:bg-subtle transition-colors"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={busyKey === "create-draft"}
-              className="px-4 py-2 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium disabled:opacity-50"
+              className="h-9 px-4 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium transition-colors disabled:opacity-50"
             >
-              {busyKey === "create-draft" ? "Creating..." : "Create draft contract"}
+              {busyKey === "create-draft" ? "Creating…" : "Create draft contract"}
             </button>
           </div>
         </form>
-      )}
+      </Sheet>
+
+      {/* Dynamic Live Contract Audit Flow Bar */}
+      <ReconcileFlowBar
+        steps={[
+          {
+            id: "cr-versions",
+            stepNumber: 1,
+            label: "Contract versions",
+            metric: `${(state?.contracts ?? []).length}`,
+            detail: `${(state?.contracts ?? []).filter((c) => c.status === "APPROVED").length} approved · ${(state?.contracts ?? []).filter((c) => c.status !== "APPROVED").length} draft`,
+            state: (state?.contracts ?? []).some((c) => c.status === "APPROVED") ? "done" : "active",
+            onClick: () => setActiveTab("versions"),
+          },
+          {
+            id: "cr-audit",
+            stepNumber: 2,
+            label: "Billing audit",
+            metric: `${stats.mismatchCount} mismatch`,
+            detail: `${stats.compliantCount} compliant · ${stats.insufficientCount} missing evidence`,
+            state: stats.mismatchCount > 0 ? "attention" : stats.compliantCount > 0 ? "done" : "idle",
+            onClick: () => setActiveTab("findings"),
+          },
+          {
+            id: "cr-review",
+            stepNumber: 3,
+            label: "Pending approval",
+            metric: `${(state?.proposals ?? []).filter((p) => isPendingProposalStatus(p.status)).length}`,
+            detail: "Draft terms awaiting Checker",
+            state: (state?.proposals ?? []).some((p) => isPendingProposalStatus(p.status))
+              ? "active"
+              : "idle",
+            onClick: () => setActiveTab("proposals"),
+          },
+          {
+            id: "cr-approved",
+            stepNumber: 4,
+            label: "Approved terms",
+            metric: `${(state?.proposals ?? []).filter((p) => p.status === "APPROVED").length}`,
+            detail: "Active rate cards in effect",
+            state: (state?.proposals ?? []).some((p) => p.status === "APPROVED")
+              ? "done"
+              : "idle",
+            onClick: () => setActiveTab("proposals"),
+          },
+        ]}
+      />
 
       {/* Underline Page Tabs + Compact Search Filter */}
       <div className="border-b border-line flex flex-wrap items-center justify-between gap-3">
@@ -624,8 +725,8 @@ export default function ContractsCrPage() {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             aria-label="Filter contracts and findings"
-            placeholder="Filter contracts, findings..."
-            className="w-full h-8 pl-8 pr-7 rounded-lg border border-line-strong bg-white text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-accent"
+            placeholder="Filter contracts, findings…"
+            className="w-full h-8 pl-8 pr-7 rounded-lg border border-line-strong bg-white text-[13px] text-ink placeholder:text-muted focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
           />
           {searchQuery && (
             <button
@@ -661,7 +762,7 @@ export default function ContractsCrPage() {
                   {loading && !state ? (
                     <tr>
                       <td colSpan={7} className="py-8 px-4 text-center text-muted">
-                        Loading contract reconciliation findings...
+                        Loading contract reconciliation findings…
                       </td>
                     </tr>
                   ) : !filteredFindings.length ? (
@@ -728,70 +829,6 @@ export default function ContractsCrPage() {
               </table>
             </div>
           </section>
-
-          {/* Compact Contract Versions Strip (matches screenshot bottom section) */}
-          {state && filteredContracts.length > 0 && (
-            <section className="space-y-3">
-              <div>
-                <h2 className="text-sm font-medium text-ink">
-                  Contract versions
-                </h2>
-                <p className="text-[13px] text-muted">
-                  {counterpartySummary} · effective periods may not overlap
-                </p>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {filteredContracts.map((cv) => {
-                  const isDraft =
-                    cv.status === "REVIEW_REQUIRED" || cv.status === "UPLOADED";
-                  const cvProposal = findContractProposalForVersion(
-                    state?.proposals ?? [],
-                    cv.id
-                  );
-                  const alreadyPending = Boolean(cvProposal.pending);
-                  return (
-                    <div
-                      key={cv.id}
-                      className="rounded-2xl border border-line bg-white p-4 flex items-center justify-between gap-4"
-                    >
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-[14px] font-medium text-ink">
-                            {cv.contractRef} v{cv.versionNumber}
-                          </span>
-                          <ContractStatusPill status={cv.status} />
-                        </div>
-                        <div className="text-[13px] text-muted font-mono">
-                          {cv.counterpartyKey} · {cv.effectiveFrom} – {cv.effectiveTo}
-                        </div>
-                        <div className="text-[13px] text-muted truncate">
-                          {cv.terms
-                            .map((t) => `${t.itemKey} ${formatIdr(t.priceIdr)}`)
-                            .join(" · ")}
-                        </div>
-                      </div>
-                      {isDraft && (
-                        <button
-                          type="button"
-                          onClick={() => void handleProposeApproval(cv)}
-                          disabled={
-                            busyKey === `propose-${cv.id}` || alreadyPending
-                          }
-                          className="px-3 py-1.5 rounded-lg border border-line-strong bg-white text-[13px] font-medium text-ink hover:bg-subtle disabled:opacity-50 shrink-0"
-                        >
-                          {alreadyPending
-                            ? "Pending review"
-                            : busyKey === `propose-${cv.id}`
-                            ? "Proposing..."
-                            : "Propose approval"}
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          )}
         </div>
       )}
 
@@ -927,8 +964,20 @@ export default function ContractsCrPage() {
                       prop,
                       state?.contracts ?? []
                     );
+                    const rowTone = isPending
+                      ? "proposed"
+                      : prop.status === "APPROVED"
+                      ? "approved"
+                      : prop.status === "REJECTED"
+                      ? "variance"
+                      : "neutral";
                     return (
-                      <tr key={prop.id} className="hover:bg-subtle">
+                      <tr
+                        key={prop.id}
+                        className={`${governanceRowClass(rowTone)} ${
+                          isPending ? "surface-proposed" : "hover:bg-subtle"
+                        }`}
+                      >
                         <td className="py-3 px-4 font-mono font-medium text-ink">
                           {prop.id}
                         </td>
@@ -957,17 +1006,11 @@ export default function ContractsCrPage() {
                           )}
                         </td>
                         <td className="py-3 px-4">
-                          <span
-                            className={`inline-flex px-2 py-0.5 rounded-full text-[12px] font-medium ${
-                              prop.status === "APPROVED"
-                                ? "bg-good-soft text-good"
-                                : prop.status === "REJECTED"
-                                ? "bg-bad-soft text-bad"
-                                : "bg-warn-soft text-warn"
-                            }`}
-                          >
-                            {prop.status}
-                          </span>
+                          <GovernanceBadge tone={rowTone} showDot={isPending}>
+                            {isPending
+                              ? "Pending review"
+                              : formatEnumLabel(prop.status)}
+                          </GovernanceBadge>
                           {prop.decidedByName && (
                             <div className="text-[12px] text-muted mt-0.5">
                               by <span className="font-mono">{prop.decidedByName}</span>

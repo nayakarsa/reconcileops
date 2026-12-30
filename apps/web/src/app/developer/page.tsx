@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   Activity,
   AlertCircle,
@@ -50,235 +51,31 @@ import {
 } from "@/lib/api";
 import { useDemoContext } from "@/components/DemoContext";
 import { StatusBanner, type BannerNotice } from "@/components/StatusBanner";
+import { Modal } from "@/components/ui/primitives";
 import { TableCardSkeleton } from "@/components/Skeleton";
 
-// ============================================================================
-// Local Developer Automation Flow Types (aligned with /internal/v1/developer/flows)
-// ============================================================================
-
-type AutomationStepKind = "TRIGGER" | "VALIDATE" | "TRANSFORM" | "ACTION" | "CONDITION";
-
-type AutomationFlowStatus =
-  | "DRAFT"
-  | "PENDING_APPROVAL"
-  | "ACTIVE"
-  | "NEEDS_ATTENTION"
-  | "PAUSED";
-
-interface AutomationFlowStep {
-  id: string;
-  kind: AutomationStepKind;
-  title: string;
-  subtitle: string;
-  config?: Record<string, unknown>;
-  branches?: Array<{ label: string; target: string }>;
-}
-
-interface AutomationFlowTestStepResult {
-  stepId: string;
-  title: string;
-  status: "PASSED" | "SKIPPED" | "BRANCHED";
-  summary: string;
-}
-
-interface AutomationFlowTestRun {
-  ranAt: string;
-  durationMs: number;
-  recordCount: number;
-  passedSteps: number;
-  totalSteps: number;
-  finalOutcome: string;
-  stepResults: AutomationFlowTestStepResult[];
-}
-
-interface AutomationFlowRecord {
-  id: string;
-  name: string;
-  trigger: string;
-  status: AutomationFlowStatus;
-  subtitle?: string;
-  runs7d: number;
-  successRate: number | null;
-  editedBy: string;
-  updatedAt: string;
-  steps: AutomationFlowStep[];
-  lastTestRun?: AutomationFlowTestRun;
-  submittedAt?: string;
-  submittedBy?: string;
-}
-
-interface AutomationFlowTemplate {
-  id: string;
-  name: string;
-  description: string;
-  trigger: string;
-  domain: string;
-  steps: AutomationFlowStep[];
-}
-
-interface DeveloperFlowsResponse {
-  flows: AutomationFlowRecord[];
-  templates: AutomationFlowTemplate[];
-}
-
-type DevTab = "sandbox" | "flows" | "apps" | "webhooks";
-
-interface StepCatalogItem {
-  id: string;
-  category: "NOTIFY" | "LOGIC" | "RECONCILE";
-  kind: AutomationStepKind;
-  title: string;
-  subtitle: string;
-  description: string;
-}
-
-const STEP_CATALOG: StepCatalogItem[] = [
-  {
-    id: "send-webhook",
-    category: "NOTIFY",
-    kind: "ACTION",
-    title: "Send signed webhook",
-    subtitle: "HMAC-SHA256 to an HTTPS endpoint",
-    description: "HMAC-SHA256 to an HTTPS endpoint",
-  },
-  {
-    id: "email-reviewer",
-    category: "NOTIFY",
-    kind: "ACTION",
-    title: "Email reviewer",
-    subtitle: "Ask reviewer-1 to approve",
-    description: "Ask reviewer-1 to approve",
-  },
-  {
-    id: "condition-branch",
-    category: "LOGIC",
-    kind: "CONDITION",
-    title: "Condition",
-    subtitle: "Branch on a field or result",
-    description: "Branch on a field or result",
-  },
-  {
-    id: "wait-approval",
-    category: "LOGIC",
-    kind: "ACTION",
-    title: "Wait for approval",
-    subtitle: "Pause until a Reviewer signs off",
-    description: "Pause until a Reviewer signs off",
-  },
-  {
-    id: "run-ap-match",
-    category: "RECONCILE",
-    kind: "ACTION",
-    title: "Run AP 3-way match",
-    subtitle: "PO vs GR vs invoice",
-    description: "PO vs GR vs invoice",
-  },
-  {
-    id: "run-pg-clearing",
-    category: "RECONCILE",
-    kind: "ACTION",
-    title: "Run PG clearing",
-    subtitle: "Gross - fees = bank credit",
-    description: "Gross - fees = bank credit",
-  },
-];
-
-const CANONICAL_WEBHOOK_EVENTS = [
-  "resolution.approved",
-  "ingestion.batch.committed",
-  "ingestion.batch.rejected",
-  "reconciliation.run.completed",
-  "case.opened",
-  "case.resolved",
-  "contract.version.approved",
-  "settlement.reconciled",
-] as const;
-
-const DEFAULT_BATCH_JSON = JSON.stringify(
-  {
-    sourceNamespace: "erp-open-api",
-    recordType: "BANK_CREDIT",
-    records: [
-      {
-        externalId: "API-BK-20261226-01",
-        bookingDate: "2026-12-26",
-        amount: "25000000",
-        currency: "IDR",
-        reference: "OPEN API TRANSFER INV-API-001",
-        payerName: "PT API SANDBOX",
-      },
-    ],
-  },
-  null,
-  2
-);
-
-function formatShortTime(iso?: string | null): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Jakarta",
-    day: "2-digit",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(d);
-}
-
-function renderColoredJson(value: unknown): React.ReactNode {
-  const json = typeof value === "string" ? value : JSON.stringify(value, null, 2);
-  const lines = json.split("\n");
-  return lines.map((line, idx) => {
-    const parts = line.split(/("(?:\\.|[^"\\])*":|"(?:\\.|[^"\\])*"|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?)/g);
-    return (
-      <div key={idx} className="flex leading-relaxed">
-        <span className="w-7 shrink-0 select-none text-right pr-3 text-faint">
-          {idx + 1}
-        </span>
-        <span className="whitespace-pre">
-          {parts.map((part, pIdx) => {
-            if (!part) return null;
-            if (/^".*":$/.test(part)) {
-              return (
-                <span key={pIdx} className="text-accent">
-                  {part}
-                </span>
-              );
-            }
-            if (/^".*"$/.test(part)) {
-              return (
-                <span key={pIdx} className="text-good">
-                  {part}
-                </span>
-              );
-            }
-            if (/^(true|false|null)$/.test(part)) {
-              return (
-                <span key={pIdx} className="text-bad">
-                  {part}
-                </span>
-              );
-            }
-            if (/^-?\d+(?:\.\d+)?$/.test(part)) {
-              return (
-                <span key={pIdx} className="text-warn">
-                  {part}
-                </span>
-              );
-            }
-            return (
-              <span key={pIdx} className="text-body">
-                {part}
-              </span>
-            );
-          })}
-        </span>
-      </div>
-    );
-  });
-}
+import {
+  CANONICAL_WEBHOOK_EVENTS,
+  DEFAULT_BATCH_JSON,
+  STEP_CATALOG,
+  formatFlowTriggerLabel,
+} from "@/features/developer/constants";
+import type {
+  AutomationFlowRecord,
+  AutomationFlowStep,
+  AutomationFlowTemplate,
+  AutomationFlowTestRun,
+  AutomationStepKind,
+  DevTab,
+  DeveloperFlowsResponse,
+  StepCatalogItem,
+} from "@/features/developer/types";
+import {
+  FlowStatusPill,
+  StepKindIcon,
+  formatShortTime,
+  renderColoredJson,
+} from "@/features/developer/components/FlowPrimitives";
 
 export default function DeveloperPortalPage() {
   const { demoUser, demoEnv, authUser, activeUserMeta, contextVersion } =
@@ -372,6 +169,19 @@ export default function DeveloperPortalPage() {
     headers: Record<string, string>;
     payload: Record<string, unknown>;
   } | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const tab = params.get("tab");
+    const flowId = params.get("flow");
+    if (tab === "sandbox" || tab === "flows" || tab === "apps" || tab === "webhooks") {
+      setActiveTab(tab);
+    }
+    if (flowId) {
+      setSelectedFlowId(flowId);
+    }
+  }, []);
 
   useEffect(() => {
     if (isReviewerOnly && activeTab !== "flows") {
@@ -1534,13 +1344,13 @@ export default function DeveloperPortalPage() {
                   value={flowSearch}
                   onChange={(e) => setFlowSearch(e.target.value)}
                   placeholder="Search flows"
-                  className="w-full rounded-lg border border-line-strong bg-white pl-8 pr-3 py-2 text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-accent"
+                  className="w-full rounded-lg border border-line-strong bg-white pl-8 pr-3 py-2 text-[13px] text-ink placeholder:text-muted focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
                 />
               </div>
               <select
                 value={flowStatusFilter}
                 onChange={(e) => setFlowStatusFilter(e.target.value)}
-                className="rounded-lg border border-line-strong bg-white px-3 py-2 text-[13px] text-ink focus:outline-none focus:border-accent"
+                className="rounded-lg border border-line-strong bg-white px-3 py-2 text-[13px] text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
               >
                 <option value="ALL">Status: Any</option>
                 <option value="DRAFT">Draft</option>
@@ -1551,91 +1361,27 @@ export default function DeveloperPortalPage() {
               <select
                 value={flowTriggerFilter}
                 onChange={(e) => setFlowTriggerFilter(e.target.value)}
-                className="rounded-lg border border-line-strong bg-white px-3 py-2 text-[13px] text-ink focus:outline-none focus:border-accent"
+                className="rounded-lg border border-line-strong bg-white px-3 py-2 text-[13px] text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
               >
                 <option value="ALL">Trigger: Any</option>
                 {uniqueTriggers.map((tr) => (
                   <option key={tr} value={tr}>
-                    {tr}
+                    {formatFlowTriggerLabel(tr)}
                   </option>
                 ))}
               </select>
             </div>
 
             {!isReviewerOnly && (
-              <button
-                type="button"
-                onClick={() => setShowNewFlowModal(true)}
+              <Link
+                href="/developer/flows/new"
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium transition-colors"
               >
-                <Plus className="h-3.5 w-3.5" />
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 New flow
-              </button>
+              </Link>
             )}
           </div>
-
-          {/* New Flow Inline Modal */}
-          {!isReviewerOnly && showNewFlowModal && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!newFlowName.trim()) return;
-                void handleCreateFlow(newFlowName, newFlowTrigger);
-              }}
-              className="rounded-2xl border border-accent/30 bg-white p-4 space-y-3"
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-[13px] font-medium text-ink">
-                  Create new automation flow
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowNewFlowModal(false)}
-                  className="text-muted hover:text-ink"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <input
-                  type="text"
-                  value={newFlowName}
-                  onChange={(e) => setNewFlowName(e.target.value)}
-                  placeholder="e.g. Mandiri MT940 -> AR match"
-                  className="sm:col-span-2 rounded-lg border border-line-strong px-3 py-2 text-[13px] text-ink focus:outline-none focus:border-accent"
-                  required
-                />
-                <select
-                  value={newFlowTrigger}
-                  onChange={(e) => setNewFlowTrigger(e.target.value)}
-                  className="rounded-lg border border-line-strong px-3 py-2 text-[13px] font-mono text-ink focus:outline-none focus:border-accent"
-                >
-                  <option value="api.batch.received">api.batch.received</option>
-                  <option value="csv.uploaded">csv.uploaded</option>
-                  <option value="settlement.file.received">settlement.file.received</option>
-                  <option value="document.extracted">document.extracted</option>
-                  <option value="contract.approved">contract.approved</option>
-                  <option value="case.opened">case.opened</option>
-                </select>
-              </div>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowNewFlowModal(false)}
-                  className="px-3 py-1.5 rounded-lg border border-line-strong text-[13px] font-medium text-ink"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={busyKey === "create-flow"}
-                  className="px-3.5 py-1.5 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium disabled:opacity-50"
-                >
-                  {busyKey === "create-flow" ? "Creating..." : "Create flow"}
-                </button>
-              </div>
-            </form>
-          )}
 
           {/* Flows Table */}
           <section className="rounded-2xl border border-line bg-white overflow-hidden">
@@ -1688,8 +1434,11 @@ export default function DeveloperPortalPage() {
                               `Edited by ${flow.editedBy} · ${flow.steps.length} steps`}
                           </div>
                         </td>
-                        <td className="py-3.5 px-4 font-mono text-body">
-                          {flow.trigger}
+                        <td className="py-3.5 px-4 text-body">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-subtle border border-line text-[12.5px] font-medium text-ink">
+                            <Zap className="h-3 w-3 text-accent shrink-0" aria-hidden="true" />
+                            {formatFlowTriggerLabel(flow.trigger)}
+                          </span>
                         </td>
                         <td className="py-3.5 px-4 text-muted">
                           {flow.lastTestRun
@@ -1987,7 +1736,7 @@ export default function DeveloperPortalPage() {
                             setShowAddStepPicker(false);
                             setRightPanelMode("inspector");
                           }}
-                          className={`relative w-[270px] text-left rounded-2xl border bg-white px-4 py-3 transition-all ${
+                          className={`relative w-[270px] text-left rounded-2xl border bg-white px-4 py-3 transition-colors ${
                             isSelected
                               ? "border-accent ring-2 ring-accent/20"
                               : isTestPassed
@@ -2359,7 +2108,7 @@ export default function DeveloperPortalPage() {
                       type="text"
                       value={inspectorStepTitle}
                       onChange={(e) => setInspectorStepTitle(e.target.value)}
-                      className="w-full rounded-lg border border-line-strong px-3 py-2 text-[13px] text-ink focus:outline-none focus:border-accent"
+                      className="w-full rounded-lg border border-line-strong px-3 py-2 text-[13px] text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
                     />
                   </div>
 
@@ -2403,7 +2152,7 @@ export default function DeveloperPortalPage() {
                         <select
                           value={inspectorTolerance}
                           onChange={(e) => setInspectorTolerance(e.target.value)}
-                          className="w-full rounded-lg border border-line-strong px-3 py-2 text-[13px] text-ink bg-white focus:outline-none focus:border-accent"
+                          className="w-full rounded-lg border border-line-strong px-3 py-2 text-[13px] text-ink bg-white focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
                         >
                           <option value="Rp0 · from tenant policy">
                             Rp0 · from tenant policy
@@ -2424,7 +2173,7 @@ export default function DeveloperPortalPage() {
                         <select
                           value={inspectorNoCandidate}
                           onChange={(e) => setInspectorNoCandidate(e.target.value)}
-                          className="w-full rounded-lg border border-line-strong px-3 py-2 text-[13px] text-ink bg-white focus:outline-none focus:border-accent"
+                          className="w-full rounded-lg border border-line-strong px-3 py-2 text-[13px] text-ink bg-white focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
                         >
                           <option value="Open exception case">Open exception case</option>
                           <option value="Quarantine record">Quarantine record</option>
@@ -2529,35 +2278,57 @@ export default function DeveloperPortalPage() {
       {/* ================================================================== */}
       {!isReviewerOnly && activeTab === "apps" && (
         <div className="space-y-6">
-          {/* One-Time API Key Reveal Banner */}
-          {oneTimeSecret && (
-            <div className="rounded-2xl border border-good-line bg-good-soft p-4 space-y-2">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-good font-medium text-[13px]">
-                  <KeyRound className="h-4 w-4" />
-                  One-time API key revealed for &ldquo;{oneTimeSecret.appName}&rdquo;
+          {/* One-Time API Key Reveal Modal */}
+          <Modal
+            open={Boolean(oneTimeSecret)}
+            onClose={() => setOneTimeSecret(null)}
+            title={
+              oneTimeSecret
+                ? `One-time API key for “${oneTimeSecret.appName}”`
+                : "One-time API key"
+            }
+            description="Copy and store this key somewhere safe now. Only a SHA-256 hash is kept on the server, so it cannot be shown again."
+            maxWidthClass="max-w-lg"
+          >
+            {oneTimeSecret && (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-good-line bg-good-soft/60 p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-good">
+                      <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                      Secret Bearer key (auto-filled in API sandbox)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCopy(oneTimeSecret.secret, "secret")
+                      }
+                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-good text-white text-[12.5px] font-medium hover:opacity-90 transition-opacity"
+                    >
+                      {copiedSecret ? (
+                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      {copiedSecret ? "Copied" : "Copy key"}
+                    </button>
+                  </div>
+                  <div className="font-mono text-[13px] bg-white border border-good-line rounded-lg px-3 py-2.5 text-ink break-all select-all">
+                    {oneTimeSecret.secret}
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void handleCopy(oneTimeSecret.secret, "secret")}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-good text-white text-[13px] font-medium hover:bg-good/90"
-                >
-                  {copiedSecret ? (
-                    <Check className="h-3.5 w-3.5" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" />
-                  )}
-                  {copiedSecret ? "Copied" : "Copy key"}
-                </button>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setOneTimeSecret(null)}
+                    className="h-9 px-4 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium transition-colors"
+                  >
+                    Done, I&rsquo;ve saved this key
+                  </button>
+                </div>
               </div>
-              <div className="font-mono text-[13px] bg-white border border-good-line rounded-lg px-3 py-2 text-ink break-all">
-                {oneTimeSecret.secret}
-              </div>
-              <p className="text-[12px] text-good">
-                Save this secret immediately. Only a SHA-256 hash is persisted on the server.
-              </p>
-            </div>
-          )}
+            )}
+          </Modal>
 
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
             {/* Create App Form */}
@@ -2581,7 +2352,7 @@ export default function DeveloperPortalPage() {
                   type="text"
                   value={appName}
                   onChange={(e) => setAppName(e.target.value)}
-                  className="w-full rounded-lg border border-line-strong px-3 py-2 text-[13px] text-ink focus:outline-none focus:border-accent"
+                  className="w-full rounded-lg border border-line-strong px-3 py-2 text-[13px] text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
                   required
                 />
               </div>
@@ -2593,7 +2364,7 @@ export default function DeveloperPortalPage() {
                   type="text"
                   value={appNamespaces}
                   onChange={(e) => setAppNamespaces(e.target.value)}
-                  className="w-full rounded-lg border border-line-strong px-3 py-2 text-[13px] font-mono text-ink focus:outline-none focus:border-accent"
+                  className="w-full rounded-lg border border-line-strong px-3 py-2 text-[13px] font-mono text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
                   required
                 />
               </div>
@@ -2605,7 +2376,7 @@ export default function DeveloperPortalPage() {
                   type="text"
                   value={appScopes}
                   onChange={(e) => setAppScopes(e.target.value)}
-                  className="w-full rounded-lg border border-line-strong px-3 py-2 text-[13px] font-mono text-ink focus:outline-none focus:border-accent"
+                  className="w-full rounded-lg border border-line-strong px-3 py-2 text-[13px] font-mono text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
                   required
                 />
               </div>
@@ -2904,7 +2675,7 @@ export default function DeveloperPortalPage() {
                   type="text"
                   value={webhookUrl}
                   onChange={(e) => setWebhookUrl(e.target.value)}
-                  className="w-full rounded-lg border border-line-strong px-3 py-2 text-[13px] font-mono text-ink focus:outline-none focus:border-accent"
+                  className="w-full rounded-lg border border-line-strong px-3 py-2 text-[13px] font-mono text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
                 />
               </div>
               <div>
@@ -3099,71 +2870,6 @@ export default function DeveloperPortalPage() {
       )}
         </>
       )}
-    </div>
-  );
-}
-
-function FlowStatusPill({ status }: { status: AutomationFlowStatus | string }) {
-  if (status === "ACTIVE") {
-    return (
-      <span className="inline-flex px-2 py-0.5 rounded-full text-[12px] font-medium bg-good-soft text-good">
-        Active
-      </span>
-    );
-  }
-  if (status === "NEEDS_ATTENTION") {
-    return (
-      <span className="inline-flex px-2 py-0.5 rounded-full text-[12px] font-medium bg-warn-soft text-warn">
-        Needs attention
-      </span>
-    );
-  }
-  if (status === "PENDING_APPROVAL") {
-    return (
-      <span className="inline-flex px-2 py-0.5 rounded-full text-[12px] font-medium bg-accent-soft text-accent">
-        Pending approval
-      </span>
-    );
-  }
-  return (
-    <span className="inline-flex px-2 py-0.5 rounded-full text-[12px] font-medium bg-sunken text-body">
-      {status === "DRAFT" ? "Draft" : status}
-    </span>
-  );
-}
-
-function StepKindIcon({ kind }: { kind: AutomationStepKind }) {
-  if (kind === "TRIGGER") {
-    return (
-      <div className="h-8 w-8 rounded-lg bg-accent-soft text-accent flex items-center justify-center shrink-0">
-        <Zap className="h-4 w-4" />
-      </div>
-    );
-  }
-  if (kind === "VALIDATE") {
-    return (
-      <div className="h-8 w-8 rounded-lg bg-sunken text-body flex items-center justify-center shrink-0">
-        <CheckCircle2 className="h-4 w-4" />
-      </div>
-    );
-  }
-  if (kind === "TRANSFORM") {
-    return (
-      <div className="h-8 w-8 rounded-lg bg-sunken text-body flex items-center justify-center shrink-0">
-        <Sliders className="h-4 w-4" />
-      </div>
-    );
-  }
-  if (kind === "CONDITION") {
-    return (
-      <div className="h-8 w-8 rounded-lg bg-sunken text-body flex items-center justify-center shrink-0">
-        <GitBranch className="h-4 w-4" />
-      </div>
-    );
-  }
-  return (
-    <div className="h-8 w-8 rounded-lg bg-good-soft text-good flex items-center justify-center shrink-0">
-      <Play className="h-4 w-4" />
     </div>
   );
 }

@@ -413,6 +413,23 @@ export class AuthService {
     return toPublicUser(user);
   }
 
+  updateProfile(userId: string, input: { name: string }): PublicAuthUser {
+    const user = this.usersById.get(userId);
+    if (!user) {
+      throw new HttpError(404, "NOT_FOUND", `User not found: ${userId}`);
+    }
+    const trimmed = input.name.trim();
+    if (trimmed.length < 2 || trimmed.length > 80) {
+      throw new HttpError(
+        422,
+        "VALIDATION_ERROR",
+        "Display name must be between 2 and 80 characters"
+      );
+    }
+    user.name = trimmed;
+    return toPublicUser(user);
+  }
+
   register(input: {
     email: string;
     password: string;

@@ -455,7 +455,7 @@ export default function ExceptionsPage() {
                 key={tab.key}
                 type="button"
                 onClick={() => setFilter(tab.key)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-[13px] transition-all ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-[13px] transition-colors ${
                   active
                     ? "bg-white text-ink font-medium shadow-sm"
                     : "text-muted font-medium hover:text-ink"

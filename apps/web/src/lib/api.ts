@@ -1150,6 +1150,7 @@ const ENUM_LABELS: Record<string, string> = {
   WORKSPACE_SEEDED: "Workspace seeded",
   WORKSPACE_PROFILE_UPDATED: "Workspace profile updated",
   AUTH_USER_CREATED_BY_ADMIN: "Member added by admin",
+  AUTH_PROFILE_UPDATED: "Profile name updated",
   SANDBOX_SAMPLE_LOADED: "Sandbox sample loaded",
   SANDBOX_RESET: "Sandbox reset",
   AUTOMATION_FLOW_TEST_RUN: "Flow test run",

@@ -92,8 +92,14 @@ export default function OverviewPage() {
   const [cases, setCases] = useState<CaseItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [sandboxBusy, setSandboxBusy] = useState<"seed" | "reset" | null>(null);
-  const [loadedAt, setLoadedAt] = useState<Date>(() => new Date());
+  const [loadedAt, setLoadedAt] = useState<Date | null>(null);
+  const [greeting, setGreeting] = useState<string>("Welcome");
   const [notice, setNotice] = useState<BannerNotice | null>(null);
+
+  useEffect(() => {
+    setGreeting(getGreeting());
+    setLoadedAt((prev) => prev ?? new Date());
+  }, []);
 
   const roles = authUser ? authUser.roles : [activeUserMeta.role];
   const canManageSandbox = roles.some(
@@ -159,14 +165,14 @@ export default function OverviewPage() {
       });
       setNotice({
         type: "success",
-        title: "Data contoh Sandbox berhasil dimuat",
-        message: `${res.arInvoices} invoice AR, ${res.apInvoiceLines} tagihan AP, ${res.pgBatches} batch PG, dan ${res.crContracts} kontrak siap dipakai untuk latihan. Data Production tetap aman dan terpisah.`,
+        title: "Sandbox sample data loaded",
+        message: `${res.arInvoices} AR invoices, ${res.apInvoiceLines} AP invoice lines, ${res.pgBatches} PG batches, and ${res.crContracts} contracts are ready to test. Production data remains isolated.`,
       });
       await loadOverview();
     } catch (err) {
       setNotice({
         type: "error",
-        title: "Gagal memuat data contoh Sandbox",
+        title: "Could not load Sandbox sample data",
         message: err instanceof Error ? err.message : "Unknown error",
       });
     } finally {
@@ -185,14 +191,14 @@ export default function OverviewPage() {
       });
       setNotice({
         type: "success",
-        title: "Workspace Sandbox dikosongkan",
-        message: "Semua data latihan di Sandbox sudah dibersihkan.",
+        title: "Sandbox workspace cleared",
+        message: "All practice records in Sandbox have been removed.",
       });
       await loadOverview();
     } catch (err) {
       setNotice({
         type: "error",
-        title: "Gagal mengosongkan Sandbox",
+        title: "Could not clear Sandbox workspace",
         message: err instanceof Error ? err.message : "Unknown error",
       });
     } finally {
@@ -251,112 +257,114 @@ export default function OverviewPage() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-[28px] leading-tight font-medium tracking-[-0.025em]">
-            {getGreeting()}, {actorName.replace(/\s*\(.*\)$/, "")}
+            {greeting}, {actorName.replace(/\s*\(.*\)$/, "")}
           </h1>
           <p className="mt-1 text-[14px] text-muted">
-            Updated {formatAsOfWib(loadedAt)}
+            {loadedAt ? `Updated ${formatAsOfWib(loadedAt)}` : "Loading workspace timestamp…"}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void loadOverview()}
-          disabled={loading}
-          className="inline-flex items-center gap-2 h-9 px-3.5 rounded-lg border border-line-strong text-[14px] font-medium hover:bg-subtle disabled:opacity-50 transition-colors"
-        >
-          <RefreshCw
-            className={`h-3.5 w-3.5 text-muted ${loading ? "animate-spin" : ""}`}
-          />
-          Refresh
-        </button>
-      </header>
-
-      <StatusBanner notice={notice} onDismiss={() => setNotice(null)} />
-
-      {demoEnv === "SANDBOX" && canManageSandbox && (
-        <section className="rounded-2xl border border-warn-line bg-warn-soft/50 px-5 py-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-start gap-3 min-w-0">
-            <div className="h-9 w-9 rounded-lg bg-white border border-warn-line text-warn flex items-center justify-center shrink-0">
-              <FlaskConical className="h-4 w-4" />
-            </div>
-            <div>
-              <h2 className="text-[14px] font-medium text-ink">
-                Mode Latihan (Sandbox) · {workspaceName}
-              </h2>
-              <p className="text-[13px] text-body mt-0.5">
-                Bebas klik, ajukan proposal, atau uji approval tanpa mengubah
-                data Production.
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleTrySandboxSample()}
-              disabled={sandboxBusy !== null}
-              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium transition-colors disabled:opacity-50"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              {sandboxBusy === "seed" ? "Memuat..." : "Muat Data Contoh"}
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleResetSandbox()}
-              disabled={sandboxBusy !== null}
-              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-line-strong bg-white hover:bg-subtle text-ink text-[13px] font-medium transition-colors disabled:opacity-50"
-            >
-              <RotateCcw className="h-3.5 w-3.5 text-muted" />
-              {sandboxBusy === "reset" ? "Mengosongkan..." : "Kosongkan Sandbox"}
-            </button>
-          </div>
-        </section>
-      )}
-
-      {!loading && isEmptyWorkspace && (
-        <section className="rounded-2xl border border-line bg-subtle/60 p-5 sm:p-7 space-y-5">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="space-y-1 max-w-2xl">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-accent-soft text-accent text-[12px] font-medium">
-                Panduan Mulai Cepat · {workspaceName}
-              </div>
-              <h2 className="text-[20px] font-medium tracking-tight text-ink">
-                Workspace {demoEnv === "SANDBOX" ? "Sandbox" : "Production"} masih
-                kosong — mulai dari sini
-              </h2>
-              <p className="text-[14px] text-muted leading-relaxed">
-                ReconcileOps mencocokkan invoice, mutasi bank, barang diterima,
-                dan settlement gateway secara otomatis dengan sistem persetujuan
-                2 orang (Maker &amp; Checker). Ikuti 3 langkah ini untuk mulai:
-              </p>
-            </div>
-            {canManageSandbox && (
+        <div className="flex flex-wrap items-center gap-2">
+          {demoEnv === "SANDBOX" && canManageSandbox && !isEmptyWorkspace && (
+            <>
               <button
                 type="button"
                 onClick={() => void handleTrySandboxSample()}
                 disabled={sandboxBusy !== null}
-                className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-accent hover:bg-accent-hover text-white text-[14px] font-medium transition-colors disabled:opacity-50 shrink-0"
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-line-strong bg-white hover:bg-subtle text-ink text-[13px] font-medium transition-colors disabled:opacity-50"
               >
-                <FlaskConical className="h-4 w-4" />
-                {sandboxBusy === "seed"
-                  ? "Menyiapkan Sandbox..."
-                  : "Coba dulu dengan Data Contoh (Sandbox)"}
+                <Sparkles className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                {sandboxBusy === "seed" ? "Loading…" : "Reload sample"}
               </button>
+              <button
+                type="button"
+                onClick={() => void handleResetSandbox()}
+                disabled={sandboxBusy !== null}
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-line-strong bg-white hover:bg-bad-soft/60 hover:text-bad hover:border-bad-line text-muted text-[13px] font-medium transition-colors disabled:opacity-50"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                {sandboxBusy === "reset" ? "Clearing…" : "Clear Sandbox"}
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={() => void loadOverview()}
+            disabled={loading}
+            className="inline-flex items-center gap-2 h-9 px-3.5 rounded-lg border border-line-strong text-[13.5px] font-medium hover:bg-subtle disabled:opacity-50 transition-colors"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 text-muted ${loading ? "animate-spin" : ""}`}
+              aria-hidden="true"
+            />
+            Refresh
+          </button>
+        </div>
+      </header>
+
+      <StatusBanner notice={notice} onDismiss={() => setNotice(null)} />
+
+      {loading && !data ? (
+        <div className="space-y-6">
+          <KpiStripSkeleton cols={4} />
+          <TableCardSkeleton rows={3} cols={6} />
+        </div>
+      ) : isEmptyWorkspace ? (
+        <section className="rounded-2xl border border-line bg-subtle/50 p-6 sm:p-8 space-y-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="space-y-1.5 max-w-2xl">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-accent-soft text-accent text-[12px] font-medium">
+                {demoEnv === "SANDBOX" ? "Sandbox Quick Start" : "Quick Start"} · {workspaceName}
+              </div>
+              <h2 className="text-[22px] font-medium tracking-tight text-ink">
+                Your {demoEnv === "SANDBOX" ? "Sandbox" : "Production"} workspace is
+                ready for data
+              </h2>
+              <p className="text-[14px] text-muted leading-relaxed">
+                {demoEnv === "SANDBOX"
+                  ? "Load a complete practice dataset (AR, AP, PG, and Contracts) in one click, or upload your own CSV/Excel/PDF files to test the Maker–Checker workflow safely."
+                  : "ReconcileOps matches invoices, bank receipts, goods receipts, and gateway settlements deterministically with dual-control (Maker & Checker) approval."}
+              </p>
+            </div>
+            {canManageSandbox && (
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleTrySandboxSample()}
+                  disabled={sandboxBusy !== null}
+                  className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-accent hover:bg-accent-hover text-white text-[13.5px] font-medium transition-colors disabled:opacity-50"
+                >
+                  <FlaskConical className="h-4 w-4" aria-hidden="true" />
+                  {sandboxBusy === "seed"
+                    ? "Loading sample…"
+                    : demoEnv === "SANDBOX"
+                    ? "Load sample data"
+                    : "Try in Sandbox"}
+                </button>
+                <Link
+                  href="/ingestion"
+                  className="inline-flex items-center gap-1.5 h-10 px-4 rounded-xl border border-line-strong bg-white hover:bg-subtle text-ink text-[13.5px] font-medium transition-colors"
+                >
+                  <Upload className="h-4 w-4 text-muted" aria-hidden="true" />
+                  Upload files
+                </Link>
+              </div>
             )}
           </div>
 
           <div className="grid gap-4 md:grid-cols-3">
-            <div className="rounded-xl border border-line bg-white p-4 flex flex-col justify-between gap-3">
+            <div className="rounded-xl border border-line bg-white p-5 flex flex-col justify-between gap-3">
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2 text-[12px] font-medium text-accent">
-                  <Users className="h-4 w-4" />
-                  Langkah 1 · Tim &amp; Peran
+                  <Users className="h-4 w-4" aria-hidden="true" />
+                  Step 1 · Team &amp; Roles
                 </div>
                 <h3 className="text-[15px] font-medium text-ink">
-                  Tambah Analyst &amp; Reviewer
+                  Add an Analyst &amp; Reviewer
                 </h3>
                 <p className="text-[13px] text-muted leading-relaxed">
-                  <strong>Analyst (Maker)</strong> upload data &amp; ajukan
-                  pencocokan. <strong>Reviewer (Checker)</strong> memeriksa dan
-                  menyetujui. Pembuat proposal tidak bisa approve sendiri.
+                  <strong className="text-ink">Analyst (Maker)</strong> uploads data and proposes
+                  matches. <strong className="text-ink">Reviewer (Checker)</strong> verifies and
+                  approves. Self-approval is always blocked.
                 </p>
               </div>
               {isAdmin ? (
@@ -364,65 +372,65 @@ export default function OverviewPage() {
                   href="/settings?tab=members"
                   className="inline-flex items-center gap-1.5 text-[13px] font-medium text-accent hover:text-accent-hover"
                 >
-                  Kelola anggota tim &amp; nama workspace
-                  <ArrowRight className="h-3.5 w-3.5" />
+                  Manage team &amp; workspace name
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </Link>
               ) : (
                 <span className="text-[12px] text-muted">
-                  Hubungi Admin untuk menambah anggota tim.
+                  Ask your Workspace Admin to add team members.
                 </span>
               )}
             </div>
 
-            <div className="rounded-xl border border-line bg-white p-4 flex flex-col justify-between gap-3">
+            <div className="rounded-xl border border-line bg-white p-5 flex flex-col justify-between gap-3">
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2 text-[12px] font-medium text-accent">
-                  <Upload className="h-4 w-4" />
-                  Langkah 2 · Masuknya Data
+                  <Upload className="h-4 w-4" aria-hidden="true" />
+                  Step 2 · Data Ingestion
                 </div>
                 <h3 className="text-[15px] font-medium text-ink">
-                  Upload CSV, Excel, atau PDF/Foto
+                  Upload CSV, Excel, or PDF
                 </h3>
                 <p className="text-[13px] text-muted leading-relaxed">
-                  Mulai dengan upload invoice penjualan + mutasi bank (AR), atau
-                  PO + tanda terima barang + tagihan vendor (AP). Template CSV
-                  sudah tersedia.
+                  Start by uploading sales invoices + bank statements (AR), or
+                  POs + goods receipts + vendor invoices (AP). CSV templates are
+                  ready to download.
                 </p>
               </div>
               <Link
                 href="/ingestion"
                 className="inline-flex items-center gap-1.5 text-[13px] font-medium text-accent hover:text-accent-hover"
               >
-                Buka halaman Ingestion
-                <ArrowRight className="h-3.5 w-3.5" />
+                Open Ingestion
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </Link>
             </div>
 
-            <div className="rounded-xl border border-line bg-white p-4 flex flex-col justify-between gap-3">
+            <div className="rounded-xl border border-line bg-white p-5 flex flex-col justify-between gap-3">
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2 text-[12px] font-medium text-accent">
-                  <Sparkles className="h-4 w-4" />
-                  Langkah 3 · Pilih Modul
+                  <Sparkles className="h-4 w-4" aria-hidden="true" />
+                  Step 3 · Pick a Module
                 </div>
                 <h3 className="text-[15px] font-medium text-ink">
-                  Kenali 4 modul rekonsiliasi
+                  Explore 4 reconciliation controls
                 </h3>
                 <ul className="text-[12.5px] text-muted space-y-1 leading-snug">
                   <li>
-                    <strong className="text-ink">AR:</strong> Uang masuk bank vs
-                    Invoice penjualan (+ PPh 23)
+                    <strong className="text-ink">AR:</strong> Bank receipts vs
+                    sales invoices (+ PPh 23)
                   </li>
                   <li>
-                    <strong className="text-ink">AP 3-Way:</strong> Tagihan
-                    vendor vs PO &amp; barang diterima
+                    <strong className="text-ink">AP 3-Way:</strong> Vendor
+                    invoices vs POs &amp; goods receipts
                   </li>
                   <li>
-                    <strong className="text-ink">PG:</strong> Payout payment
-                    gateway vs mutasi bank
+                    <strong className="text-ink">PG:</strong> Gateway payouts vs
+                    bank credits
                   </li>
                   <li>
-                    <strong className="text-ink">Contracts:</strong> Tagihan vs
-                    tarif kontrak disepakati
+                    <strong className="text-ink">Contracts:</strong> Billed
+                    invoices vs approved contract rates
                   </li>
                 </ul>
               </div>
@@ -443,13 +451,6 @@ export default function OverviewPage() {
             </div>
           </div>
         </section>
-      )}
-
-      {loading && !data ? (
-        <div className="space-y-6">
-          <KpiStripSkeleton cols={4} />
-          <TableCardSkeleton rows={3} cols={6} />
-        </div>
       ) : (
         <>
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
@@ -587,7 +588,7 @@ export default function OverviewPage() {
             {openCases.length === 0 ? (
               <p className="mt-4 rounded-2xl border border-dashed border-line-strong px-5 py-8 text-[14px] text-muted">
                 {loading
-                  ? "Loading open cases..."
+                  ? "Loading open cases…"
                   : "No open cases. Differences found during matching will be listed here."}
               </p>
             ) : (

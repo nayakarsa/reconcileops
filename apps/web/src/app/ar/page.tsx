@@ -5,6 +5,7 @@ import {
   ArrowRight,
   CheckCircle2,
   Play,
+  Plus,
   RefreshCw,
   Search,
   Send,
@@ -17,6 +18,7 @@ import {
   formatEnumLabel,
   formatIdr,
   formatJakartaTime,
+  uploadDatasetCsv,
   type AdjustmentCategory,
   type ArMatchCandidate,
   type ArStateResponse,
@@ -30,6 +32,8 @@ import {
 } from "@/lib/proposal-helpers";
 import { useDemoContext } from "@/components/DemoContext";
 import { StatusBanner, type BannerNotice } from "@/components/StatusBanner";
+import { GovernanceBadge, Sheet, governanceRowClass } from "@/components/ui/primitives";
+import { ReconcileFlowBar } from "@/components/ui/ReconcileFlowBar";
 import { KpiStripSkeleton, TableCardSkeleton } from "@/components/Skeleton";
 
 type ArTab = "candidates" | "receipts" | "invoices" | "proposals";
@@ -101,6 +105,13 @@ export default function ArWorkbenchPage() {
 
   // Standalone AR_ADJUSTMENT form state (Sales invoices tab)
   const [showAdjustmentForm, setShowAdjustmentForm] = useState(false);
+  const [showQuickEntry, setShowQuickEntry] = useState(false);
+  const [quickEntryKind, setQuickEntryKind] = useState<"SALES_INVOICE" | "DIRECT_BANK_CREDIT">("SALES_INVOICE");
+  const [entryRef, setEntryRef] = useState("");
+  const [entryCounterparty, setEntryCounterparty] = useState("");
+  const [entryAmount, setEntryAmount] = useState("");
+  const [entryDate, setEntryDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [entryDueOrNote, setEntryDueOrNote] = useState("");
   const [adjInvoiceId, setAdjInvoiceId] = useState("");
   const [adjCategory, setAdjCategory] = useState<AdjustmentCategory>("PPH23");
   const [adjAmount, setAdjAmount] = useState("");
@@ -533,18 +544,26 @@ export default function ArWorkbenchPage() {
             AR Workbench
           </h1>
           <p className="text-[14px] text-muted mt-0.5">
-            Piutang &amp; uang masuk — cocokkan mutasi bank ke invoice penjualan (termasuk potongan PPh 23 &amp; biaya admin), lalu setujui oleh Reviewer.
+            Match bank receipts to sales invoices — including PPh 23 withholding and bank fees — with independent Reviewer approval.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => void loadState()}
             disabled={loading}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-line-strong bg-white text-[13px] font-medium text-ink hover:bg-subtle disabled:opacity-50 transition-colors"
           >
-            <RefreshCw className={`h-3.5 w-3.5 text-muted ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`h-3.5 w-3.5 text-muted ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
             Refresh
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowQuickEntry(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-line-strong bg-white text-[13px] font-medium text-ink hover:bg-subtle transition-colors"
+          >
+            <Plus className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+            Record entry
           </button>
           <button
             type="button"
@@ -552,13 +571,329 @@ export default function ArWorkbenchPage() {
             disabled={busyKey === "run-match"}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium disabled:opacity-50 transition-colors"
           >
-            <Play className="h-3.5 w-3.5 fill-current" />
-            {busyKey === "run-match" ? "Running match..." : "Run deterministic match"}
+            <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+            {busyKey === "run-match" ? "Running match…" : "Run deterministic match"}
           </button>
         </div>
       </div>
 
       <StatusBanner notice={notice} onDismiss={() => setNotice(null)} />
+
+      {/* Slide-over Sheet: Quick Record Entry (Sales Invoice or Bank Receipt) */}
+      <Sheet
+        open={showQuickEntry}
+        onClose={() => setShowQuickEntry(false)}
+        title="Record AR entry"
+        description="Add a single sales invoice or incoming bank receipt directly into the AR ledger."
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const cleanAmt = entryAmount.replace(/[^\d]/g, "");
+            if (!entryRef.trim() || !entryCounterparty.trim() || !cleanAmt) return;
+            setBusyKey("quick-entry");
+            setNotice(null);
+            try {
+              const csvText =
+                quickEntryKind === "SALES_INVOICE"
+                  ? `external_id,customer_key,face_value,issue_date,due_date,currency\n${entryRef.trim()},${entryCounterparty.trim()},${cleanAmt},${entryDate},${entryDueOrNote.trim() || entryDate},IDR`
+                  : `external_id,booking_date,amount,currency,reference,payer_name\n${entryRef.trim()},${entryDate},${cleanAmt},IDR,"${(entryDueOrNote.trim() || `TRANSFER ${entryCounterparty.trim()}`).replace(/"/g, '""')}",${entryCounterparty.trim()}`;
+              await uploadDatasetCsv(
+                {
+                  dataset: quickEntryKind,
+                  csvText,
+                  sourceNamespace:
+                    quickEntryKind === "SALES_INVOICE" ? "ar-manual-ui" : "bank-manual-ui",
+                  batchMode: "STRICT",
+                },
+                { demoUser, demoEnv }
+              );
+              setShowQuickEntry(false);
+              setEntryRef("");
+              setEntryCounterparty("");
+              setEntryAmount("");
+              setEntryDueOrNote("");
+              setNotice({
+                type: "success",
+                title:
+                  quickEntryKind === "SALES_INVOICE"
+                    ? "Sales invoice recorded"
+                    : "Bank receipt recorded",
+                message: `${entryRef.trim()} (${formatIdr(cleanAmt)}) committed to ${demoEnv}. Run deterministic match to pair it.`,
+              });
+              await loadState();
+            } catch (err) {
+              setNotice({
+                type: err instanceof ApiError && err.status === 403 ? "forbidden" : "error",
+                title: "Could not record entry",
+                message: err instanceof Error ? err.message : "Unknown error",
+              });
+            } finally {
+              setBusyKey(null);
+            }
+          }}
+          className="flex flex-col h-full"
+        >
+          <div className="p-6 space-y-5 flex-1">
+            <div className="grid grid-cols-2 bg-sunken p-0.5 rounded-lg">
+              <button
+                type="button"
+                onClick={() => setQuickEntryKind("SALES_INVOICE")}
+                className={`h-8 rounded-md text-[13px] font-medium transition-colors ${
+                  quickEntryKind === "SALES_INVOICE"
+                    ? "bg-white text-ink shadow-sm"
+                    : "text-muted hover:text-ink"
+                }`}
+              >
+                Sales invoice
+              </button>
+              <button
+                type="button"
+                onClick={() => setQuickEntryKind("DIRECT_BANK_CREDIT")}
+                className={`h-8 rounded-md text-[13px] font-medium transition-colors ${
+                  quickEntryKind === "DIRECT_BANK_CREDIT"
+                    ? "bg-white text-ink shadow-sm"
+                    : "text-muted hover:text-ink"
+                }`}
+              >
+                Bank receipt
+              </button>
+            </div>
+
+            <div className="space-y-3.5">
+              <div>
+                <label htmlFor="ar-entry-ref" className="block text-[13px] font-medium text-ink mb-1">
+                  {quickEntryKind === "SALES_INVOICE" ? "Invoice number" : "Bank reference ID"}
+                </label>
+                <input
+                  id="ar-entry-ref"
+                  type="text"
+                  required
+                  value={entryRef}
+                  onChange={(e) => setEntryRef(e.target.value)}
+                  placeholder={quickEntryKind === "SALES_INVOICE" ? "e.g. INV-2026-099" : "e.g. BCA-20261230-01"}
+                  className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] font-mono text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                />
+              </div>
+              <div>
+                <label htmlFor="ar-entry-cp" className="block text-[13px] font-medium text-ink mb-1">
+                  {quickEntryKind === "SALES_INVOICE" ? "Customer key" : "Payer name"}
+                </label>
+                <input
+                  id="ar-entry-cp"
+                  type="text"
+                  required
+                  value={entryCounterparty}
+                  onChange={(e) => setEntryCounterparty(e.target.value)}
+                  placeholder="e.g. PT-CONTOH-A"
+                  className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] font-mono text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="ar-entry-amt" className="block text-[13px] font-medium text-ink mb-1">
+                    Amount (whole IDR)
+                  </label>
+                  <input
+                    id="ar-entry-amt"
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    value={entryAmount}
+                    onChange={(e) => setEntryAmount(e.target.value)}
+                    placeholder="e.g. 15000000"
+                    className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] font-mono text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="ar-entry-date" className="block text-[13px] font-medium text-ink mb-1">
+                    {quickEntryKind === "SALES_INVOICE" ? "Issue date" : "Booking date"}
+                  </label>
+                  <input
+                    id="ar-entry-date"
+                    type="date"
+                    required
+                    value={entryDate}
+                    onChange={(e) => setEntryDate(e.target.value)}
+                    className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] font-mono text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="ar-entry-extra" className="block text-[13px] font-medium text-ink mb-1">
+                  {quickEntryKind === "SALES_INVOICE" ? "Due date (optional)" : "Bank narration / invoice hint"}
+                </label>
+                <input
+                  id="ar-entry-extra"
+                  type={quickEntryKind === "SALES_INVOICE" ? "date" : "text"}
+                  value={entryDueOrNote}
+                  onChange={(e) => setEntryDueOrNote(e.target.value)}
+                  placeholder={quickEntryKind === "SALES_INVOICE" ? "" : "e.g. TRF PEMBAYARAN INV-2026-099"}
+                  className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="px-6 py-4 border-t border-line bg-subtle/50 flex items-center justify-end gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowQuickEntry(false)}
+              className="h-9 px-3.5 rounded-lg border border-line-strong bg-white text-[13px] font-medium text-ink hover:bg-subtle transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={busyKey === "quick-entry"}
+              className="h-9 px-4 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium transition-colors disabled:opacity-50"
+            >
+              {busyKey === "quick-entry" ? "Saving…" : "Commit entry"}
+            </button>
+          </div>
+        </form>
+      </Sheet>
+
+      {/* Slide-over Sheet: New AR Adjustment Proposal */}
+      <Sheet
+        open={showAdjustmentForm}
+        onClose={() => setShowAdjustmentForm(false)}
+        title="New AR adjustment proposal"
+        description="Non-cash deduction (PPh 23, bank fee, credit note) applied to a sales invoice upon Reviewer approval."
+      >
+        <form onSubmit={handleProposeAdjustment} className="flex flex-col h-full">
+          <div className="p-6 space-y-4 flex-1">
+            <div>
+              <label htmlFor="adj-invoice" className="block text-[13px] font-medium text-ink mb-1">
+                Sales invoice
+              </label>
+              <select
+                id="adj-invoice"
+                value={adjInvoiceId}
+                onChange={(e) => setAdjInvoiceId(e.target.value)}
+                className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] font-mono text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                required
+              >
+                <option value="">Select open invoice…</option>
+                {(state?.invoices ?? [])
+                  .filter((i) => i.outstanding !== "0")
+                  .map((inv) => (
+                    <option key={inv.id} value={inv.id}>
+                      {inv.externalId} ({formatIdr(inv.outstanding)} open)
+                    </option>
+                  ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="adj-category" className="block text-[13px] font-medium text-ink mb-1">
+                Category
+              </label>
+              <select
+                id="adj-category"
+                value={adjCategory}
+                onChange={(e) =>
+                  setAdjCategory(e.target.value as AdjustmentCategory)
+                }
+                className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                required
+              >
+                {ADJUSTMENT_CATEGORIES.map((cat) => (
+                  <option key={cat.value} value={cat.value}>
+                    {cat.label} ({cat.proofRequired ? "Proof required" : "Optional proof"})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="adj-amount" className="block text-[13px] font-medium text-ink mb-1">
+                Amount (IDR)
+              </label>
+              <input
+                id="adj-amount"
+                type="text"
+                inputMode="numeric"
+                value={adjAmount}
+                onChange={(e) => setAdjAmount(e.target.value)}
+                placeholder="e.g. 200000"
+                className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] font-mono text-ink placeholder:text-muted focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                required
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label htmlFor="adj-proof" className="text-[13px] font-medium text-ink">
+                  Proof reference
+                </label>
+                <span
+                  className={`text-[11.5px] font-medium ${
+                    isProofRequiredForCategory(adjCategory)
+                      ? "text-bad"
+                      : "text-muted"
+                  }`}
+                >
+                  {isProofRequiredForCategory(adjCategory) ? "Required" : "Optional"}
+                </span>
+              </div>
+              <input
+                id="adj-proof"
+                type="text"
+                value={adjProofArtifactId}
+                onChange={(e) => setAdjProofArtifactId(e.target.value)}
+                placeholder={
+                  adjCategory === "PPH23"
+                    ? "e.g. BUKTI-PPH23-001"
+                    : adjCategory === "CREDIT_NOTE"
+                    ? "e.g. CN-2026-001"
+                    : "e.g. REF-PROOF-001"
+                }
+                required={isProofRequiredForCategory(adjCategory)}
+                className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] font-mono text-ink placeholder:text-muted focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="adj-note" className="block text-[13px] font-medium text-ink mb-1">
+                Audit note (optional)
+              </label>
+              <textarea
+                id="adj-note"
+                rows={3}
+                value={adjNote}
+                onChange={(e) => setAdjNote(e.target.value)}
+                placeholder="Context for Reviewer and audit trail…"
+                className="w-full rounded-lg border border-line-strong bg-white px-3 py-2 text-[13px] text-ink placeholder:text-muted focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+              />
+            </div>
+          </div>
+
+          <div className="px-6 py-4 border-t border-line bg-subtle/50 flex items-center justify-end gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowAdjustmentForm(false)}
+              className="h-9 px-3.5 rounded-lg border border-line-strong bg-white text-[13px] font-medium text-ink hover:bg-subtle transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={
+                busyKey === "propose-adjustment" ||
+                !adjInvoiceId ||
+                !adjAmount.replace(/[^\d]/g, "") ||
+                (isProofRequiredForCategory(adjCategory) &&
+                  !adjProofArtifactId.trim())
+              }
+              className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium disabled:opacity-50 transition-colors"
+            >
+              <Send className="h-3.5 w-3.5" aria-hidden="true" />
+              {busyKey === "propose-adjustment" ? "Submitting…" : "Submit adjustment"}
+            </button>
+          </div>
+        </form>
+      </Sheet>
 
       {loading && !state ? (
         <div className="space-y-6">
@@ -595,8 +930,10 @@ export default function ArWorkbenchPage() {
           <div className="mt-1 text-[24px] leading-tight font-medium font-mono tracking-[-0.025em] text-ink">
             {stats.candidatesCount}
           </div>
-          <div className="mt-0.5 text-[13px] text-muted">
-            Tier 1 split · Tier 4 PPh 23
+          <div className="mt-0.5 text-[13px] text-muted truncate">
+            {stats.candidatesCount === 0
+              ? "Run match after ingesting receipts"
+              : `${(state?.candidates ?? []).filter((c) => /1/.test(String(c.tier ?? c.evidenceTier ?? ""))).length} exact · ${(state?.candidates ?? []).filter((c) => !/1/.test(String(c.tier ?? c.evidenceTier ?? ""))).length} heuristic/deduction`}
           </div>
         </div>
 
@@ -612,6 +949,48 @@ export default function ArWorkbenchPage() {
           </div>
         </div>
       </div>
+
+      {/* Dynamic Live Reconciliation Flow Bar */}
+      <ReconcileFlowBar
+        steps={[
+          {
+            id: "ar-source",
+            stepNumber: 1,
+            label: "Source ledger",
+            metric: `${stats.openInvoicesCount} inv`,
+            detail: `${stats.receiptsCount} bank receipt${stats.receiptsCount === 1 ? "" : "s"} ingested`,
+            state: stats.receiptsCount > 0 && stats.openInvoicesCount > 0 ? "done" : "active",
+            onClick: () => setActiveTab("invoices"),
+          },
+          {
+            id: "ar-match",
+            stepNumber: 2,
+            label: "Deterministic match",
+            metric: `${stats.candidatesCount}`,
+            detail: stats.candidatesCount > 0 ? "Candidates ready to propose" : "Run engine to generate matches",
+            state: stats.candidatesCount > 0 ? "active" : "idle",
+            onClick: () => setActiveTab("candidates"),
+          },
+          {
+            id: "ar-review",
+            stepNumber: 3,
+            label: "Pending review",
+            metric: `${stats.awaitingReview}`,
+            detail: stats.awaitingReview > 0 ? "Awaiting Checker sign-off" : "No proposals waiting",
+            state: stats.awaitingReview > 0 ? "active" : "idle",
+            onClick: () => setActiveTab("proposals"),
+          },
+          {
+            id: "ar-approved",
+            stepNumber: 4,
+            label: "Tied out",
+            metric: `${(state?.proposals ?? []).filter((p) => p.status === "APPROVED").length}`,
+            detail: "Approved ledger allocations",
+            state: (state?.proposals ?? []).some((p) => p.status === "APPROVED") ? "done" : "idle",
+            onClick: () => setActiveTab("proposals"),
+          },
+        ]}
+      />
 
       {/* Underline Page Tabs + Compact Search Filter */}
       <div className="border-b border-line flex flex-wrap items-center justify-between gap-3">
@@ -651,8 +1030,8 @@ export default function ArWorkbenchPage() {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             aria-label="Filter AR invoices, receipts, and candidates"
-            placeholder="Filter invoices, receipts..."
-            className="w-full h-8 pl-8 pr-7 rounded-lg border border-line-strong bg-white text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-accent"
+            placeholder="Filter invoices, receipts…"
+            className="w-full h-8 pl-8 pr-7 rounded-lg border border-line-strong bg-white text-[13px] text-ink placeholder:text-muted focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
           />
           {searchQuery && (
             <button
@@ -672,7 +1051,7 @@ export default function ArWorkbenchPage() {
         <section className="rounded-2xl border border-line bg-white divide-y divide-line">
           {loading && !state ? (
             <div className="p-8 text-center text-[13px] text-muted">
-              Loading deterministic match candidates...
+              Loading deterministic match candidates…
             </div>
           ) : !filteredCandidates.length ? (
             <div className="p-8 text-center space-y-2">
@@ -899,7 +1278,7 @@ export default function ArWorkbenchPage() {
                                 ? "e.g. BUKTI-PPH23-001"
                                 : "e.g. REF-PROOF-001"
                             }
-                            className="w-full h-8 px-2.5 rounded-md border border-line-strong bg-white text-[13px] font-mono text-ink placeholder:text-muted focus:outline-none focus:border-accent"
+                            className="w-full h-8 px-2.5 rounded-md border border-line-strong bg-white text-[13px] font-mono text-ink placeholder:text-muted focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
                           />
                           {missingRequiredProof && (
                             <p className="text-[12px] text-warn">
@@ -936,7 +1315,7 @@ export default function ArWorkbenchPage() {
                           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium disabled:opacity-50 transition-colors"
                         >
                           <Send className="h-3.5 w-3.5" />
-                          {busyKey === proposeKey ? "Submitting..." : "Propose"}
+                          {busyKey === proposeKey ? "Submitting…" : "Propose"}
                         </button>
                       );
                     })()}
@@ -1046,150 +1425,6 @@ export default function ArWorkbenchPage() {
               {showAdjustmentForm ? "Close adjustment form" : "Propose AR adjustment"}
             </button>
           </div>
-
-          {showAdjustmentForm && (
-            <form
-              onSubmit={handleProposeAdjustment}
-              className="rounded-2xl border border-line bg-white p-4 space-y-3"
-            >
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-[13px] font-medium text-ink">
-                    New AR Adjustment Proposal
-                  </h3>
-                  <p className="text-[12px] text-muted">
-                    Non-cash deduction applied to a sales invoice upon Reviewer approval.
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <div>
-                  <label className="block text-[12px] font-medium text-muted mb-1">
-                    Sales invoice
-                  </label>
-                  <select
-                    value={adjInvoiceId}
-                    onChange={(e) => setAdjInvoiceId(e.target.value)}
-                    className="w-full h-9 rounded-lg border border-line-strong bg-white px-2.5 text-[13px] font-mono text-ink focus:outline-none focus:border-accent"
-                    required
-                  >
-                    <option value="">Select invoice...</option>
-                    {(state?.invoices ?? [])
-                      .filter((i) => i.outstanding !== "0")
-                      .map((inv) => (
-                        <option key={inv.id} value={inv.id}>
-                          {inv.externalId} ({formatIdr(inv.outstanding)} open)
-                        </option>
-                      ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[12px] font-medium text-muted mb-1">
-                    Category
-                  </label>
-                  <select
-                    value={adjCategory}
-                    onChange={(e) =>
-                      setAdjCategory(e.target.value as AdjustmentCategory)
-                    }
-                    className="w-full h-9 rounded-lg border border-line-strong bg-white px-2.5 text-[13px] text-ink focus:outline-none focus:border-accent"
-                    required
-                  >
-                    {ADJUSTMENT_CATEGORIES.map((cat) => (
-                      <option key={cat.value} value={cat.value}>
-                        {cat.label} (
-                        {cat.proofRequired ? "Proof required" : "Optional proof"})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[12px] font-medium text-muted mb-1">
-                    Amount (IDR)
-                  </label>
-                  <input
-                    type="text"
-                    value={adjAmount}
-                    onChange={(e) => setAdjAmount(e.target.value)}
-                    placeholder="e.g. 200000"
-                    className="w-full h-9 rounded-lg border border-line-strong bg-white px-2.5 text-[13px] font-mono text-ink placeholder:text-muted focus:outline-none focus:border-accent"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-[12px] font-medium text-muted">
-                      Proof reference
-                    </label>
-                    <span
-                      className={`text-[11px] font-medium ${
-                        isProofRequiredForCategory(adjCategory)
-                          ? "text-bad"
-                          : "text-muted"
-                      }`}
-                    >
-                      {isProofRequiredForCategory(adjCategory)
-                        ? "Required"
-                        : "Optional"}
-                    </span>
-                  </div>
-                  <input
-                    type="text"
-                    value={adjProofArtifactId}
-                    onChange={(e) => setAdjProofArtifactId(e.target.value)}
-                    placeholder={
-                      adjCategory === "PPH23"
-                        ? "e.g. BUKTI-PPH23-001"
-                        : adjCategory === "CREDIT_NOTE"
-                        ? "e.g. CN-2026-001"
-                        : "e.g. REF-PROOF-001"
-                    }
-                    required={isProofRequiredForCategory(adjCategory)}
-                    className="w-full h-9 rounded-lg border border-line-strong bg-white px-2.5 text-[13px] font-mono text-ink placeholder:text-muted focus:outline-none focus:border-accent"
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <input
-                  type="text"
-                  value={adjNote}
-                  onChange={(e) => setAdjNote(e.target.value)}
-                  placeholder="Optional note for audit trail..."
-                  className="flex-1 min-w-[220px] h-9 rounded-lg border border-line-strong bg-white px-2.5 text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-accent"
-                />
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowAdjustmentForm(false)}
-                    className="h-9 px-3 rounded-lg border border-line-strong bg-white text-[13px] font-medium text-ink hover:bg-subtle"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={
-                      busyKey === "propose-adjustment" ||
-                      !adjInvoiceId ||
-                      !adjAmount.replace(/[^\d]/g, "") ||
-                      (isProofRequiredForCategory(adjCategory) &&
-                        !adjProofArtifactId.trim())
-                    }
-                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium disabled:opacity-50 transition-colors"
-                  >
-                    <Send className="h-3.5 w-3.5" />
-                    {busyKey === "propose-adjustment"
-                      ? "Submitting..."
-                      : "Submit adjustment"}
-                  </button>
-                </div>
-              </div>
-            </form>
-          )}
 
           <section className="rounded-2xl border border-line bg-white overflow-hidden">
             <div className="overflow-x-auto">
@@ -1324,8 +1559,20 @@ export default function ArWorkbenchPage() {
                       state?.allocations ?? [],
                       state?.adjustments ?? []
                     );
+                    const rowTone = isPending
+                      ? "proposed"
+                      : prop.status === "APPROVED"
+                      ? "approved"
+                      : prop.status === "REJECTED"
+                      ? "variance"
+                      : "neutral";
                     return (
-                      <tr key={prop.id} className="hover:bg-subtle">
+                      <tr
+                        key={prop.id}
+                        className={`${governanceRowClass(rowTone)} ${
+                          isPending ? "surface-proposed" : "hover:bg-subtle"
+                        }`}
+                      >
                         <td className="py-3 px-4 font-mono font-medium text-ink">
                           {prop.id}
                         </td>
@@ -1362,7 +1609,11 @@ export default function ArWorkbenchPage() {
                           )}
                         </td>
                         <td className="py-3 px-4">
-                          <ProposalStatusBadge status={prop.status} />
+                          <GovernanceBadge tone={rowTone} showDot={isPending}>
+                            {isPending
+                              ? "Pending review"
+                              : formatEnumLabel(prop.status)}
+                          </GovernanceBadge>
                           {prop.decidedByName && (
                             <div className="text-[12px] text-muted mt-0.5">
                               by <span className="font-mono">{prop.decidedByName}</span>

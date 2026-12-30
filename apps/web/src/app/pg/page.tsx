@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CheckCircle2,
+  Plus,
   RefreshCw,
   Search,
   X,
@@ -11,8 +12,10 @@ import {
 import {
   ApiError,
   apiFetch,
+  formatEnumLabel,
   formatIdr,
   formatJakartaTime,
+  uploadDatasetCsv,
   type PgBatchEvaluation,
   type PgStateResponse,
   type ProposalRecord,
@@ -24,6 +27,8 @@ import {
 } from "@/lib/proposal-helpers";
 import { useDemoContext } from "@/components/DemoContext";
 import { StatusBanner, type BannerNotice } from "@/components/StatusBanner";
+import { GovernanceBadge, Sheet, governanceRowClass } from "@/components/ui/primitives";
+import { ReconcileFlowBar } from "@/components/ui/ReconcileFlowBar";
 import { KpiStripSkeleton, TableCardSkeleton } from "@/components/Skeleton";
 
 type PgTab = "batches" | "transactions" | "proposals";
@@ -49,6 +54,11 @@ export default function PgSettlementPage() {
   const [activeTab, setActiveTab] = useState<PgTab>("batches");
   const [selectedBatchId, setSelectedBatchId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [showCreditSheet, setShowCreditSheet] = useState(false);
+  const [creditRef, setCreditRef] = useState("");
+  const [creditDate, setCreditDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [creditAmount, setCreditAmount] = useState("");
+  const [creditMemo, setCreditMemo] = useState("");
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search).get("q") ?? "";
@@ -328,21 +338,158 @@ export default function PgSettlementPage() {
             PG Settlement
           </h1>
           <p className="text-[14px] text-muted mt-0.5">
-            Settlement payment gateway — pastikan total bruto dikurangi biaya MDR/fee sama persis dengan uang yang masuk ke rekening bank.
+            Verify that gross gateway volume minus documented MDR fees equals the exact bank credit in IDR.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void loadState()}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-line-strong bg-white text-[13px] font-medium text-ink hover:bg-subtle disabled:opacity-50 transition-colors"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 text-muted ${loading ? "animate-spin" : ""}`} />
-          Refresh
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void loadState()}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-line-strong bg-white text-[13px] font-medium text-ink hover:bg-subtle disabled:opacity-50 transition-colors"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 text-muted ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
+            Refresh
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowCreditSheet(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium transition-colors"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            Record bank credit
+          </button>
+        </div>
       </div>
 
       <StatusBanner notice={notice} onDismiss={() => setNotice(null)} />
+
+      {/* Slide-over Sheet: Record PG Bank Payout Credit */}
+      <Sheet
+        open={showCreditSheet}
+        onClose={() => setShowCreditSheet(false)}
+        title="Record gateway bank credit"
+        description="Log an incoming bank payout credit from your payment gateway to tie out against settlement batches."
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const cleanAmt = creditAmount.replace(/[^\d]/g, "");
+            if (!creditRef.trim() || !cleanAmt) return;
+            setBusyKey("pg-credit");
+            setNotice(null);
+            try {
+              const memo = (creditMemo.trim() || `SETTLEMENT ${creditRef.trim()}`).replace(/"/g, '""');
+              const csvText = `external_id,booking_date,amount,currency,reference\n${creditRef.trim()},${creditDate},${cleanAmt},IDR,"${memo}"`;
+              await uploadDatasetCsv(
+                {
+                  dataset: "PG_BANK_CREDIT",
+                  csvText,
+                  sourceNamespace: "pg-manual-ui",
+                  batchMode: "STRICT",
+                },
+                { demoUser, demoEnv }
+              );
+              setShowCreditSheet(false);
+              setCreditRef("");
+              setCreditAmount("");
+              setCreditMemo("");
+              setNotice({
+                type: "success",
+                title: "PG bank credit recorded",
+                message: `${creditRef.trim()} (${formatIdr(cleanAmt)}) committed and evaluated against settlement batches.`,
+              });
+              await loadState();
+            } catch (err) {
+              setNotice({
+                type: err instanceof ApiError && err.status === 403 ? "forbidden" : "error",
+                title: "Could not record bank credit",
+                message: err instanceof Error ? err.message : "Unknown error",
+              });
+            } finally {
+              setBusyKey(null);
+            }
+          }}
+          className="flex flex-col h-full"
+        >
+          <div className="p-6 space-y-4 flex-1">
+            <div>
+              <label htmlFor="pg-credit-ref" className="block text-[13px] font-medium text-ink mb-1">
+                Bank credit reference ID
+              </label>
+              <input
+                id="pg-credit-ref"
+                type="text"
+                required
+                value={creditRef}
+                onChange={(e) => setCreditRef(e.target.value)}
+                placeholder="e.g. PGBANK-20261230-01"
+                className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] font-mono text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="pg-credit-amt" className="block text-[13px] font-medium text-ink mb-1">
+                  Net amount (whole IDR)
+                </label>
+                <input
+                  id="pg-credit-amt"
+                  type="text"
+                  inputMode="numeric"
+                  required
+                  value={creditAmount}
+                  onChange={(e) => setCreditAmount(e.target.value)}
+                  placeholder="e.g. 2450000"
+                  className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] font-mono text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                />
+              </div>
+              <div>
+                <label htmlFor="pg-credit-date" className="block text-[13px] font-medium text-ink mb-1">
+                  Booking date
+                </label>
+                <input
+                  id="pg-credit-date"
+                  type="date"
+                  required
+                  value={creditDate}
+                  onChange={(e) => setCreditDate(e.target.value)}
+                  className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] font-mono text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                />
+              </div>
+            </div>
+            <div>
+              <label htmlFor="pg-credit-memo" className="block text-[13px] font-medium text-ink mb-1">
+                Bank narration / batch reference
+              </label>
+              <input
+                id="pg-credit-memo"
+                type="text"
+                value={creditMemo}
+                onChange={(e) => setCreditMemo(e.target.value)}
+                placeholder="e.g. SETTLEMENT PAYOUT-901 BATCH-2026-901"
+                className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+              />
+            </div>
+          </div>
+
+          <div className="px-6 py-4 border-t border-line bg-subtle/50 flex items-center justify-end gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowCreditSheet(false)}
+              className="h-9 px-3.5 rounded-lg border border-line-strong bg-white text-[13px] font-medium text-ink hover:bg-subtle transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={busyKey === "pg-credit"}
+              className="h-9 px-4 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium transition-colors disabled:opacity-50"
+            >
+              {busyKey === "pg-credit" ? "Saving…" : "Commit bank credit"}
+            </button>
+          </div>
+        </form>
+      </Sheet>
 
       {loading && !state ? (
         <div className="space-y-6">
@@ -368,7 +515,9 @@ export default function PgSettlementPage() {
           <div className="mt-1 text-[24px] leading-tight font-medium font-mono tracking-[-0.025em] text-ink">
             {formatIdr(stats.fees)}
           </div>
-          <div className="mt-0.5 text-[13px] text-muted">MDR evidence on file</div>
+          <div className="mt-0.5 text-[13px] text-muted">
+            {stats.fees === "0" ? "No MDR fees recorded" : "MDR evidence on file"}
+          </div>
         </div>
 
         <div className="pr-3 lg:border-r border-line">
@@ -405,6 +554,52 @@ export default function PgSettlementPage() {
           </div>
         </div>
       </div>
+
+      {/* Dynamic Live PG Clearing Flow Bar */}
+      <ReconcileFlowBar
+        steps={[
+          {
+            id: "pg-capture",
+            stepNumber: 1,
+            label: "Store captures",
+            metric: `${stats.txCount} tx`,
+            detail: `${stats.batchCount} gateway settlement batch${stats.batchCount === 1 ? "" : "es"}`,
+            state: stats.batchCount > 0 ? "done" : "active",
+            onClick: () => setActiveTab("transactions"),
+          },
+          {
+            id: "pg-waterfall",
+            stepNumber: 2,
+            label: "Waterfall check",
+            metric: stats.variance !== "0" ? formatIdr(stats.variance) : "0 var",
+            detail: stats.variance !== "0" ? "Residual variance detected" : "Gross − fees = bank credit",
+            state: stats.variance !== "0" ? "attention" : stats.batchCount > 0 ? "done" : "idle",
+            onClick: () => setActiveTab("batches"),
+          },
+          {
+            id: "pg-review",
+            stepNumber: 3,
+            label: "Pending review",
+            metric: `${(state?.proposals ?? []).filter((p) => isPendingProposalStatus(p.status)).length}`,
+            detail: "Awaiting Checker sign-off",
+            state: (state?.proposals ?? []).some((p) => isPendingProposalStatus(p.status))
+              ? "active"
+              : "idle",
+            onClick: () => setActiveTab("proposals"),
+          },
+          {
+            id: "pg-settled",
+            stepNumber: 4,
+            label: "Reconciled",
+            metric: `${(state?.proposals ?? []).filter((p) => p.status === "APPROVED").length}`,
+            detail: "Approved settlement links",
+            state: (state?.proposals ?? []).some((p) => p.status === "APPROVED")
+              ? "done"
+              : "idle",
+            onClick: () => setActiveTab("proposals"),
+          },
+        ]}
+      />
 
       {/* Underline Page Tabs + Compact Search Filter */}
       <div className="border-b border-line flex flex-wrap items-center justify-between gap-3">
@@ -444,8 +639,8 @@ export default function PgSettlementPage() {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             aria-label="Filter PG settlement batches and items"
-            placeholder="Filter batches, transactions..."
-            className="w-full h-8 pl-8 pr-7 rounded-lg border border-line-strong bg-white text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-accent"
+            placeholder="Filter batches, transactions…"
+            className="w-full h-8 pl-8 pr-7 rounded-lg border border-line-strong bg-white text-[13px] text-ink placeholder:text-muted focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
           />
           {searchQuery && (
             <button
@@ -482,7 +677,7 @@ export default function PgSettlementPage() {
                 {loading && !state ? (
                   <tr>
                     <td colSpan={9} className="py-8 px-4 text-center text-muted">
-                      Loading settlement batches...
+                      Loading settlement batches…
                     </td>
                   </tr>
                 ) : !filteredEvaluations.length ? (
@@ -560,7 +755,7 @@ export default function PgSettlementPage() {
                               {alreadySubmitted
                                 ? "Pending review"
                                 : busyKey === `propose-${ev.batchId}`
-                                ? "Proposing..."
+                                ? "Proposing…"
                                 : "Propose link"}
                             </button>
                           ) : ev.status === "RECONCILED" ? (
@@ -907,8 +1102,20 @@ export default function PgSettlementPage() {
                       state?.evaluations ?? [],
                       state?.bankCredits ?? []
                     );
+                    const rowTone = isPending
+                      ? "proposed"
+                      : prop.status === "APPROVED"
+                      ? "approved"
+                      : prop.status === "REJECTED"
+                      ? "variance"
+                      : "neutral";
                     return (
-                      <tr key={prop.id} className="hover:bg-subtle">
+                      <tr
+                        key={prop.id}
+                        className={`${governanceRowClass(rowTone)} ${
+                          isPending ? "surface-proposed" : "hover:bg-subtle"
+                        }`}
+                      >
                         <td className="py-3 px-4 font-mono font-medium text-ink">
                           {prop.id}
                         </td>
@@ -937,17 +1144,11 @@ export default function PgSettlementPage() {
                           )}
                         </td>
                         <td className="py-3 px-4">
-                          <span
-                            className={`inline-flex px-2 py-0.5 rounded-full text-[12px] font-medium ${
-                              prop.status === "APPROVED"
-                                ? "bg-good-soft text-good"
-                                : prop.status === "REJECTED"
-                                ? "bg-bad-soft text-bad"
-                                : "bg-warn-soft text-warn"
-                            }`}
-                          >
-                            {prop.status}
-                          </span>
+                          <GovernanceBadge tone={rowTone} showDot={isPending}>
+                            {isPending
+                              ? "Pending review"
+                              : formatEnumLabel(prop.status)}
+                          </GovernanceBadge>
                           {prop.decidedByName && (
                             <div className="text-[12px] text-muted mt-0.5">
                               by <span className="font-mono">{prop.decidedByName}</span>

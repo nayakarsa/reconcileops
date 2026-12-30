@@ -1290,6 +1290,25 @@ export async function buildServer(
     return { authenticated: true, user, workspaceName: profile.workspaceName };
   });
 
+  const updateOwnProfileSchema = z.object({
+    name: z.string().trim().min(2).max(80),
+  });
+
+  app.patch("/internal/v1/auth/profile", async (req) => {
+    const actor = resolveActor(req);
+    const body = updateOwnProfileSchema.parse(req.body);
+    const previousName = actor.userName;
+    const updatedUser = authService.updateProfile(actor.userId, {
+      name: body.name,
+    });
+    const ws = store.getWorkspace(actor.environment);
+    store.recordAudit(ws, actor, "AUTH_PROFILE_UPDATED", "AUTH_USER", updatedUser.id, {
+      previousName,
+      newName: updatedUser.name,
+    });
+    return { ok: true, user: updatedUser };
+  });
+
   const changePasswordSchema = z.object({
     currentPassword: z.string().min(1),
     newPassword: z.string().min(1),

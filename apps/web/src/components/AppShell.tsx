@@ -15,7 +15,6 @@ import {
   FileText,
   Code2,
   Settings,
-  Scale,
   PanelLeft,
   Search,
   Bell,
@@ -24,10 +23,13 @@ import {
   LogIn,
   LogOut,
   Check,
+  CheckCheck,
   X,
   RefreshCw,
   ArrowRight,
   Clock,
+  UserCog,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -44,6 +46,9 @@ import {
 } from "@/lib/api";
 import { useDemoContext } from "./DemoContext";
 import { KpiStripSkeleton, PageHeaderSkeleton } from "./Skeleton";
+import { CommandPalette } from "./CommandPalette";
+import { BrandMark } from "./BrandLogo";
+import { ThemeToggle } from "./ThemeToggle";
 
 interface NavItem {
   href: string;
@@ -241,32 +246,36 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [readNotifIds, setReadNotifIds] = useState<string[]>([]);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifLoading, setNotifLoading] = useState(false);
   const [notifError, setNotifError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
   const [switchingRoleId, setSwitchingRoleId] = useState<DemoUser | null>(null);
   const [switchError, setSwitchError] = useState<string | null>(null);
-  const [searchValue, setSearchValue] = useState("");
   const menuRef = useRef<HTMLDivElement | null>(null);
   const notifRef = useRef<HTMLDivElement | null>(null);
-  const searchRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setMobileOpen(false);
     setNotifOpen(false);
+    setCommandOpen(false);
   }, [pathname]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        searchRef.current?.focus();
+        setMenuOpen(false);
+        setNotifOpen(false);
+        setCommandOpen((prev) => !prev);
       }
       if (e.key === "Escape") {
         setMenuOpen(false);
         setNotifOpen(false);
         setMobileOpen(false);
+        setCommandOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -289,6 +298,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [menuOpen, notifOpen]);
 
   const isLoginRoute = pathname === "/login" || pathname.startsWith("/login/");
+  const isStudioRoute = pathname === "/developer/flows/new";
 
   const isPendingAccount = Boolean(
     authUser && (authUser.status === "PENDING" || authUser.roles.length === 0)
@@ -312,6 +322,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isRouteAllowed =
     isLoginRoute ||
     isPendingAccount ||
+    pathname === "/help" ||
+    pathname.startsWith("/help/") ||
+    pathname === "/profile" ||
+    pathname.startsWith("/profile/") ||
     visibleNavItems.some((item) =>
       item.href === "/" ? pathname === "/" : pathname.startsWith(item.href)
     );
@@ -414,7 +428,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setNotifications(combined);
     } catch (err) {
       setNotifError(
-        err instanceof Error ? err.message : "Gagal memuat notifikasi"
+        err instanceof Error ? err.message : "Could not load notifications"
       );
     } finally {
       setNotifLoading(false);
@@ -435,12 +449,99 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, [loadNotifications]);
 
+  const routeSearchQuery = useCallback(
+    (rawInput: string) => {
+      const raw = rawInput.trim();
+      const q = raw.toLowerCase();
+      if (!q) return;
+      const qs = `?q=${encodeURIComponent(raw)}`;
+      if (q.includes("case") || q.includes("exc")) {
+        router.push(`/exceptions${qs}`);
+      } else if (q.includes("audit") || q.includes("log")) {
+        router.push(`/audit${qs}`);
+      } else if (q.includes("inv") || q.includes("ar")) {
+        router.push(`/ar${qs}`);
+      } else if (q.includes("po") || q.includes("ap") || q.includes("pinv")) {
+        router.push(`/ap${qs}`);
+      } else if (q.includes("pg") || q.includes("set")) {
+        router.push(`/pg${qs}`);
+      } else if (q.includes("ctr") || q.includes("contract")) {
+        router.push(`/contracts${qs}`);
+      } else if (q.includes("ana")) {
+        router.push(`/analytics${qs}`);
+      } else {
+        router.push(`/audit${qs}`);
+      }
+    },
+    [router]
+  );
+
+  const notifStorageKey = `reconcileops:read-notifs:${
+    authUser?.userId || demoUser
+  }:${demoEnv}`;
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.localStorage.getItem(notifStorageKey);
+      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+      setReadNotifIds(Array.isArray(parsed) ? parsed.map(String) : []);
+    } catch {
+      setReadNotifIds([]);
+    }
+  }, [notifStorageKey]);
+
+  const markNotifRead = useCallback(
+    (id: string) => {
+      setReadNotifIds((prev) => {
+        if (prev.includes(id)) return prev;
+        const next = [...prev, id].slice(-200);
+        try {
+          window.localStorage.setItem(notifStorageKey, JSON.stringify(next));
+        } catch {
+          // ignore storage quota errors
+        }
+        return next;
+      });
+    },
+    [notifStorageKey]
+  );
+
+  const markAllNotifsRead = useCallback(() => {
+    const allIds = notifications.map((n) => n.id);
+    if (allIds.length === 0) return;
+    setReadNotifIds((prev) => {
+      const next = Array.from(new Set([...prev, ...allIds])).slice(-200);
+      try {
+        window.localStorage.setItem(notifStorageKey, JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  }, [notifications, notifStorageKey]);
+
   if (isLoginRoute) {
-    return <div className="min-h-screen bg-white text-ink">{children}</div>;
+    return <div className="min-h-dvh bg-white text-ink">{children}</div>;
   }
 
   const canRenderWorkspace =
     authReady && Boolean(authUser) && !isPendingAccount && isRouteAllowed;
+
+  if (isStudioRoute) {
+    return (
+      <div className="min-h-dvh bg-canvas text-ink">
+        {canRenderWorkspace ? (
+          children
+        ) : (
+          <div className="p-8 space-y-6 max-w-4xl mx-auto" aria-label="Loading studio">
+            <PageHeaderSkeleton />
+            <KpiStripSkeleton cols={3} />
+          </div>
+        )}
+      </div>
+    );
+  }
 
   const handleSwitchDemoRole = async (targetUserId: DemoUser) => {
     if (switchingRoleId) return;
@@ -459,42 +560,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   const currentNav =
-    ALL_NAV_ITEMS.find((item) =>
-      item.href === "/" ? pathname === "/" : pathname.startsWith(item.href)
-    ) ?? ALL_NAV_ITEMS[0];
+    pathname === "/help" || pathname.startsWith("/help/")
+      ? {
+          href: "/help",
+          label: "Help & guide",
+          section: "Workspace",
+          icon: HelpCircle,
+          allowedRoles: [],
+        }
+      : pathname === "/profile" || pathname.startsWith("/profile/")
+      ? {
+          href: "/profile",
+          label: "Profile & preferences",
+          section: "Workspace",
+          icon: UserCog,
+          allowedRoles: [],
+        }
+      : ALL_NAV_ITEMS.find((item) =>
+          item.href === "/" ? pathname === "/" : pathname.startsWith(item.href)
+        ) ?? ALL_NAV_ITEMS[0];
 
   const displayName =
     authUser?.userName ||
     (authUser as { name?: string } | null)?.name ||
     authUser?.email ||
     activeUserMeta.name;
+  const shortDisplayName = displayName.replace(/\s*\(.*\)$/, "").trim() || displayName;
   const displaySub = authUser ? authUser.email : demoUser;
-  const initials = getInitials(displayName);
-
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const raw = searchValue.trim();
-    const q = raw.toLowerCase();
-    if (!q) return;
-    const qs = `?q=${encodeURIComponent(raw)}`;
-    if (q.includes("case") || q.includes("exc")) {
-      router.push(`/exceptions${qs}`);
-    } else if (q.includes("audit") || q.includes("log")) {
-      router.push(`/audit${qs}`);
-    } else if (q.includes("inv") || q.includes("ar")) {
-      router.push(`/ar${qs}`);
-    } else if (q.includes("po") || q.includes("ap") || q.includes("pinv")) {
-      router.push(`/ap${qs}`);
-    } else if (q.includes("pg") || q.includes("set")) {
-      router.push(`/pg${qs}`);
-    } else if (q.includes("ctr") || q.includes("contract")) {
-      router.push(`/contracts${qs}`);
-    } else if (q.includes("ana")) {
-      router.push(`/analytics${qs}`);
-    } else {
-      router.push(`/audit${qs}`);
-    }
-  };
+  const initials = getInitials(shortDisplayName);
 
   const handleSidebarToggle = () => {
     if (typeof window !== "undefined" && window.innerWidth < 1024) {
@@ -504,12 +597,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const notifCount = notifications.length;
+  const readNotifSet = new Set(readNotifIds);
+  const unreadNotifCount = notifications.filter(
+    (n) => !readNotifSet.has(n.id)
+  ).length;
   const bellLabel = notifError
-    ? "Notifikasi gagal dimuat"
-    : notifCount > 0
-    ? `Notifications (${notifCount} action items)`
-    : "Notifications (all caught up)";
+    ? "Notifications failed to load"
+    : unreadNotifCount > 0
+    ? `Notifications (${unreadNotifCount} unread)`
+    : "Notifications (all read)";
 
   const handleToggleNotif = () => {
     setMenuOpen(false);
@@ -523,7 +619,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="h-screen overflow-hidden bg-canvas text-ink flex flex-col">
+    <div className="h-dvh overflow-hidden bg-canvas text-ink flex flex-col">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-2 focus:rounded-lg focus:bg-accent focus:text-white focus:text-[13px] focus:font-medium"
+      >
+        Skip to main content
+      </a>
       {/* Top Navbar (56px, fixed) */}
       <header className="h-14 shrink-0 bg-canvas px-3 sm:px-4 flex items-center justify-between gap-2 sm:gap-4 z-30">
         {/* Left: Collapse Toggle + Logo + Breadcrumb */}
@@ -539,9 +641,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
 
           <Link href="/" className="flex items-center gap-2 shrink-0 min-w-0">
-            <div className="h-7 w-7 rounded-lg bg-ink text-white flex items-center justify-center shrink-0">
-              <Scale className="h-4 w-4" />
-            </div>
+            <BrandMark size="sm" />
             <div className="flex flex-col leading-none min-w-0">
               <span className="font-medium text-[15px] tracking-tight text-ink truncate">
                 {workspaceName && workspaceName !== "ReconcileOps Workspace"
@@ -570,27 +670,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </nav>
         </div>
 
-        {/* Center: Search */}
-        <form
-          onSubmit={handleSearchSubmit}
-          className="hidden md:flex items-center flex-1 max-w-[360px] mx-2"
-        >
-          <div className="relative w-full">
-            <Search className="h-3.5 w-3.5 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              ref={searchRef}
-              type="text"
-              value={searchValue}
-              onChange={(e) => setSearchValue(e.target.value)}
-              aria-label="Search invoices, receipts, cases"
-              placeholder="Search invoices, receipts, cases"
-              className="w-full h-9 pl-8 pr-11 rounded-lg bg-white border border-line text-[14px] text-ink placeholder:text-muted focus:bg-white focus:border-accent focus:outline-none transition-colors"
-            />
-            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[12px] font-mono text-muted bg-white border border-line rounded px-1.5 py-0.5 leading-none">
-              ⌘K
+        {/* Center: Command Palette Trigger */}
+        <div className="hidden md:flex items-center flex-1 max-w-[360px] mx-2">
+          <button
+            type="button"
+            onClick={() => {
+              setMenuOpen(false);
+              setNotifOpen(false);
+              setCommandOpen(true);
+            }}
+            aria-label="Open command palette (⌘K)"
+            className="w-full h-9 px-3 rounded-lg bg-white border border-line hover:border-line-strong text-[13.5px] text-muted flex items-center justify-between gap-2 transition-colors focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+          >
+            <span className="inline-flex items-center gap-2 truncate">
+              <Search className="h-3.5 w-3.5 text-muted shrink-0" aria-hidden="true" />
+              <span className="truncate">Jump to page, invoice, or case…</span>
             </span>
-          </div>
-        </form>
+            <kbd className="text-[12px] font-mono text-muted bg-subtle border border-line rounded px-1.5 py-0.5 leading-none shrink-0">
+              ⌘&nbsp;K
+            </kbd>
+          </button>
+        </div>
 
         {/* Right: Env Segmented Pill + Bell + User Menu */}
         <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
@@ -599,7 +699,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => setDemoEnv("PRODUCTION")}
-              className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-md text-[13px] font-medium transition-all ${
+              className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-md text-[13px] font-medium transition-colors ${
                 demoEnv === "PRODUCTION"
                   ? "bg-white text-ink shadow-sm font-medium"
                   : "text-muted hover:text-ink"
@@ -615,7 +715,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => setDemoEnv("SANDBOX")}
-              className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-md text-[13px] font-medium transition-all ${
+              className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-md text-[13px] font-medium transition-colors ${
                 demoEnv === "SANDBOX"
                   ? "bg-white text-warn shadow-sm font-medium"
                   : "text-muted hover:text-ink"
@@ -627,6 +727,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               Sandbox
             </button>
           </div>
+
+          {/* Theme Toggle (Light / Dark) */}
+          <ThemeToggle />
 
           {/* Notification Bell + Interactive Popover */}
           <div className="relative shrink-0" ref={notifRef}>
@@ -648,9 +751,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-bad text-white text-[11px] font-medium flex items-center justify-center leading-none">
                   !
                 </span>
-              ) : notifCount > 0 ? (
+              ) : unreadNotifCount > 0 ? (
                 <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-bad text-white text-[11px] font-medium flex items-center justify-center leading-none">
-                  {notifCount > 9 ? "9+" : notifCount}
+                  {unreadNotifCount > 9 ? "9+" : unreadNotifCount}
                 </span>
               ) : null}
             </button>
@@ -659,37 +762,51 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div
                 role="dialog"
                 aria-label="Notifications"
-                className="fixed sm:absolute right-2 sm:right-0 top-14 sm:top-auto sm:mt-1.5 w-[calc(100vw-16px)] sm:w-96 max-w-sm rounded-2xl bg-white border border-line shadow-lg z-50 overflow-hidden"
+                className="fixed sm:absolute right-2 sm:right-0 top-14 sm:top-auto sm:mt-1.5 w-[calc(100vw-16px)] sm:w-96 max-w-sm rounded-2xl bg-white border border-line shadow-lg z-50 overflow-hidden overscroll-contain"
               >
                 <div className="px-3.5 py-2.5 border-b border-line flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="text-[14px] font-medium text-ink">
                       Notifications
                     </span>
-                    {notifCount > 0 && (
+                    {unreadNotifCount > 0 && (
                       <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[12px] font-medium bg-bad-soft text-bad">
-                        {notifCount}
+                        {unreadNotifCount}
                       </span>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void loadNotifications()}
-                    disabled={notifLoading}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[13px] text-muted hover:text-ink hover:bg-subtle disabled:opacity-50"
-                  >
-                    <RefreshCw
-                      className={`h-3.5 w-3.5 ${notifLoading ? "animate-spin" : ""}`}
-                    />
-                    Refresh
-                  </button>
+                  <div className="flex items-center gap-1">
+                    {unreadNotifCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={markAllNotifsRead}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[12.5px] font-medium text-accent hover:bg-accent-soft transition-colors"
+                      >
+                        <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                        Mark all read
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void loadNotifications()}
+                      disabled={notifLoading}
+                      aria-label="Refresh notifications"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[12.5px] text-muted hover:text-ink hover:bg-subtle disabled:opacity-50 transition-colors"
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 ${notifLoading ? "animate-spin" : ""}`}
+                        aria-hidden="true"
+                      />
+                      Refresh
+                    </button>
+                  </div>
                 </div>
 
-                <div className="max-h-80 overflow-y-auto divide-y divide-line">
+                <div className="max-h-80 overflow-y-auto overscroll-contain divide-y divide-line">
                   {notifError && (
                     <div className="px-4 py-4 bg-bad-soft text-center">
                       <div className="text-[14px] font-medium text-bad">
-                        Gagal memuat
+                        Could not load notifications
                       </div>
                       <div className="mt-0.5 text-[13px] text-bad">
                         {notifError}
@@ -702,14 +819,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       >
                         <RefreshCw
                           className={`h-3.5 w-3.5 ${notifLoading ? "animate-spin" : ""}`}
+                          aria-hidden="true"
                         />
-                        Coba lagi
+                        Try again
                       </button>
                     </div>
                   )}
                   {notifLoading && notifications.length === 0 && !notifError ? (
                     <div className="px-4 py-6 text-center text-[13px] text-muted">
-                      Loading notifications...
+                      Loading notifications…
                     </div>
                   ) : notifications.length === 0 && !notifError ? (
                     <div className="px-4 py-6 text-center">
@@ -721,49 +839,68 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       </div>
                     </div>
                   ) : (
-                    notifications.slice(0, 12).map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          setNotifOpen(false);
-                          router.push(item.href);
-                        }}
-                        className="w-full px-3.5 py-2.5 text-left hover:bg-subtle transition-colors flex items-start gap-2.5"
-                      >
-                        <span
-                          className={`mt-0.5 h-2 w-2 rounded-full shrink-0 ${
-                            item.kind === "PROPOSAL"
-                              ? "bg-accent"
-                              : "bg-bad"
+                    notifications.slice(0, 12).map((item) => {
+                      const isRead = readNotifSet.has(item.id);
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            markNotifRead(item.id);
+                            setNotifOpen(false);
+                            router.push(item.href);
+                          }}
+                          className={`w-full px-3.5 py-2.5 text-left hover:bg-subtle transition-colors flex items-start gap-2.5 ${
+                            isRead ? "opacity-70" : ""
                           }`}
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[13px] font-medium text-ink truncate">
-                              {item.title}
-                            </span>
-                            <span
-                              className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-medium ${
-                                item.kind === "PROPOSAL"
-                                  ? "bg-accent-soft text-accent"
-                                  : "bg-bad-soft text-bad"
-                              }`}
-                            >
-                              {item.badge}
-                            </span>
+                        >
+                          <span
+                            className={`mt-1.5 h-2 w-2 rounded-full shrink-0 ${
+                              isRead
+                                ? "bg-line-strong"
+                                : item.kind === "PROPOSAL"
+                                ? "bg-accent"
+                                : "bg-bad"
+                            }`}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className={`text-[13px] truncate ${
+                                  isRead
+                                    ? "font-normal text-body"
+                                    : "font-medium text-ink"
+                                }`}
+                              >
+                                {item.title}
+                              </span>
+                              <span
+                                className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                                  isRead
+                                    ? "bg-subtle text-muted"
+                                    : item.kind === "PROPOSAL"
+                                    ? "bg-accent-soft text-accent"
+                                    : "bg-bad-soft text-bad"
+                                }`}
+                              >
+                                {item.badge}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 text-[13px] text-muted line-clamp-2">
+                              {item.subtitle}
+                            </div>
+                            <div className="mt-1 flex items-center gap-1 text-[12px] text-muted">
+                              <Clock className="h-3 w-3" aria-hidden="true" />
+                              <span>{formatJakartaTime(item.timestamp)}</span>
+                            </div>
                           </div>
-                          <div className="mt-0.5 text-[13px] text-muted line-clamp-2">
-                            {item.subtitle}
-                          </div>
-                          <div className="mt-1 flex items-center gap-1 text-[12px] text-muted">
-                            <Clock className="h-3 w-3" />
-                            <span>{formatJakartaTime(item.timestamp)}</span>
-                          </div>
-                        </div>
-                        <ArrowRight className="h-3.5 w-3.5 text-muted mt-1 shrink-0" />
-                      </button>
-                    ))
+                          <ArrowRight
+                            className="h-3.5 w-3.5 text-muted mt-1 shrink-0"
+                            aria-hidden="true"
+                          />
+                        </button>
+                      );
+                    })
                   )}
                 </div>
 
@@ -792,107 +929,97 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => setMenuOpen((o) => !o)}
-              className="flex items-center gap-1.5 sm:gap-2 p-1 sm:pl-1.5 sm:pr-2 sm:py-1 rounded-lg hover:bg-subtle transition-colors"
+              aria-label={`Account menu for ${shortDisplayName}`}
+              aria-expanded={menuOpen}
+              aria-haspopup="menu"
+              className="flex items-center gap-2 p-1 sm:pl-1.5 sm:pr-2 sm:py-1 rounded-lg hover:bg-subtle transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
             >
               <div className="h-7 w-7 rounded-full bg-accent-soft text-accent text-[12px] font-medium flex items-center justify-center shrink-0">
                 {initials}
               </div>
               <div className="hidden lg:block text-left leading-tight">
-                <div className="text-[13px] font-medium text-ink max-w-[120px] truncate">
-                  {displayName}
+                <div className="text-[13px] font-medium text-ink max-w-[140px] truncate">
+                  {shortDisplayName}
                 </div>
-                <div className="text-[12px] font-mono text-muted max-w-[120px] truncate">
+                <div className="text-[11.5px] font-mono text-muted max-w-[140px] truncate">
                   {displaySub}
                 </div>
               </div>
-              <ChevronDown className="hidden sm:block h-3.5 w-3.5 text-muted" />
+              <ChevronDown
+                className={`hidden sm:block h-3.5 w-3.5 text-muted transition-transform ${
+                  menuOpen ? "rotate-180" : ""
+                }`}
+                aria-hidden="true"
+              />
             </button>
 
             {menuOpen && (
-              <div className="absolute right-0 mt-1.5 w-64 rounded-2xl bg-white border border-line shadow-lg py-1.5 z-50">
-                <div className="px-3 py-2 border-b border-line">
-                  <div className="text-[13px] font-medium text-ink truncate">
-                    {displayName}
+              <div className="absolute right-0 mt-1.5 w-64 rounded-2xl bg-white border border-line shadow-lg py-2 z-50 overscroll-contain">
+                <div className="px-3.5 pb-2.5 border-b border-line flex items-start gap-2.5">
+                  <div className="h-9 w-9 rounded-full bg-accent-soft text-accent text-[13px] font-medium flex items-center justify-center shrink-0 mt-0.5">
+                    {initials}
                   </div>
-                  <div className="text-[12px] font-mono text-muted truncate">
-                    {displaySub}
-                  </div>
-                  <div className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-accent-soft text-accent">
-                    {isPendingAccount
-                      ? "PENDING APPROVAL"
-                      : authUser
-                      ? authUser.roles.join(" · ")
-                      : activeUserMeta.role}
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13.5px] font-medium text-ink truncate">
+                      {displayName}
+                    </div>
+                    <div className="text-[12px] font-mono text-muted truncate">
+                      {displaySub}
+                    </div>
+                    <div className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-accent-soft text-accent">
+                      {isPendingAccount
+                        ? "Pending approval"
+                        : authUser
+                        ? authUser.roles.join(" · ")
+                        : activeUserMeta.role}
+                    </div>
                   </div>
                 </div>
 
-                {SHOW_DEMO_UI && (
-                  <div className="py-1.5 border-b border-line">
-                    <div className="px-3 pb-1 text-[11px] font-medium text-muted">
-                      Switch demo role
-                    </div>
-                    {switchError && (
-                      <div className="mx-3 mb-1.5 rounded bg-bad-soft px-2 py-1 text-[12px] text-bad">
-                        {switchError}
-                      </div>
-                    )}
-                    {DEMO_USERS.map((u) => {
-                      const active = authUser
-                        ? authUser.email.toLowerCase() === u.email.toLowerCase()
-                        : u.id === demoUser;
-                      const isSwitching = switchingRoleId === u.id;
-                      return (
-                        <button
-                          key={u.id}
-                          type="button"
-                          disabled={switchingRoleId !== null}
-                          onClick={() => void handleSwitchDemoRole(u.id as DemoUser)}
-                          className={`w-full px-3 py-1.5 text-left flex items-center justify-between text-[13px] transition-colors disabled:opacity-60 ${
-                            active
-                              ? "bg-accent-soft text-accent font-medium"
-                              : "text-ink hover:bg-subtle"
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <div className="truncate">
-                              {isSwitching ? "Signing in..." : u.name}
-                            </div>
-                            <div className="text-[11px] font-mono text-muted truncate">
-                              {u.email}
-                            </div>
-                          </div>
-                          {active && !isSwitching && (
-                            <Check className="h-3.5 w-3.5 shrink-0" />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                <div className="pt-1 px-1.5 space-y-0.5">
-                  <Link
-                    href="/login"
-                    onClick={() => setMenuOpen(false)}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[13px] font-medium text-ink hover:bg-subtle"
-                  >
-                    <LogIn className="h-3.5 w-3.5 text-muted" />
-                    {authUser ? "Switch account" : "Sign in with email"}
-                  </Link>
+                <div className="p-1.5 space-y-0.5">
                   {authUser && (
+                    <Link
+                      href="/profile"
+                      onClick={() => setMenuOpen(false)}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium text-ink hover:bg-subtle transition-colors"
+                    >
+                      <UserCog className="h-4 w-4 text-muted" aria-hidden="true" />
+                      Profile &amp; preferences
+                    </Link>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      void logoutSession().then(() => {
+                        router.replace("/login");
+                      });
+                    }}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium text-ink hover:bg-subtle transition-colors"
+                  >
+                    <Users className="h-4 w-4 text-muted" aria-hidden="true" />
+                    Switch persona
+                  </button>
+                </div>
+
+                {authUser && (
+                  <div className="pt-1.5 px-1.5 border-t border-line">
                     <button
                       type="button"
                       onClick={() => {
                         setMenuOpen(false);
-                        void logoutSession();
+                        void logoutSession().then(() => {
+                          router.replace("/login");
+                        });
                       }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[13px] font-medium text-bad hover:bg-bad-soft"
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium text-bad hover:bg-bad-soft transition-colors"
                     >
-                      <LogOut className="h-3.5 w-3.5" />
+                      <LogOut className="h-4 w-4" aria-hidden="true" />
                       Sign out
                     </button>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -907,7 +1034,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             onClick={() => setMobileOpen(false)}
             aria-hidden="true"
           />
-          <aside className="relative z-10 w-[256px] max-w-[82vw] h-full bg-white border-r border-line flex flex-col justify-between overflow-y-auto shadow-xl">
+          <aside className="relative z-10 w-[256px] max-w-[82vw] h-full bg-white border-r border-line flex flex-col justify-between overflow-y-auto overscroll-contain shadow-xl">
             <div>
               <div className="h-14 px-4 border-b border-line flex items-center justify-between">
                 <Link
@@ -915,9 +1042,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   onClick={() => setMobileOpen(false)}
                   className="flex items-center gap-2"
                 >
-                  <div className="h-7 w-7 rounded-lg bg-ink text-white flex items-center justify-center">
-                    <Scale className="h-4 w-4" />
-                  </div>
+                  <BrandMark size="sm" />
                   <span className="font-medium text-[15px] tracking-tight text-ink">
                     ReconcileOps
                   </span>
@@ -939,7 +1064,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <button
                     type="button"
                     onClick={() => setDemoEnv("PRODUCTION")}
-                    className={`inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md text-[13px] font-medium transition-all ${
+                    className={`inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md text-[13px] font-medium transition-colors ${
                       demoEnv === "PRODUCTION"
                         ? "bg-white text-ink shadow-sm font-medium"
                         : "text-muted hover:text-ink"
@@ -955,7 +1080,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <button
                     type="button"
                     onClick={() => setDemoEnv("SANDBOX")}
-                    className={`inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md text-[13px] font-medium transition-all ${
+                    className={`inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md text-[13px] font-medium transition-colors ${
                       demoEnv === "SANDBOX"
                         ? "bg-white text-warn shadow-sm font-medium"
                         : "text-muted hover:text-ink"
@@ -1011,16 +1136,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </nav>
             </div>
 
-            <div className="p-2.5 border-t border-line">
-              <a
-                href={`${API_BASE_URL}/openapi/v1/docs`}
-                target="_blank"
-                rel="noreferrer"
-                className="flex items-center gap-2.5 px-2.5 h-9 rounded-lg text-[14px] font-medium text-muted hover:bg-subtle hover:text-ink transition-colors"
+            <div className="p-2.5 border-t border-line space-y-0.5">
+              <Link
+                href="/help"
+                onClick={() => setMobileOpen(false)}
+                className={`flex items-center gap-2.5 px-2.5 h-9 rounded-lg text-[14px] font-medium transition-colors ${
+                  pathname.startsWith("/help")
+                    ? "bg-accent-soft text-accent"
+                    : "text-muted hover:bg-subtle hover:text-ink"
+                }`}
               >
-                <HelpCircle className="h-4 w-4 shrink-0" />
-                <span>Help &amp; docs</span>
-              </a>
+                <HelpCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Help &amp; guide</span>
+              </Link>
+              {authUser && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    void logoutSession().then(() => {
+                      router.replace("/login");
+                    });
+                  }}
+                  className="w-full flex items-center gap-2.5 px-2.5 h-9 rounded-lg text-[14px] font-medium text-muted hover:bg-bad-soft/70 hover:text-bad transition-colors"
+                >
+                  <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Sign out</span>
+                </button>
+              )}
             </div>
           </aside>
         </div>
@@ -1078,61 +1221,89 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ))}
           </nav>
 
-          {/* Footer: Help & docs */}
-          <div className="p-2.5 border-t border-line">
-            <a
-              href={`${API_BASE_URL}/openapi/v1/docs`}
-              target="_blank"
-              rel="noreferrer"
-              title={collapsed ? "API & docs" : undefined}
+          {/* Footer: Help & guide + Sign out */}
+          <div className="p-2.5 border-t border-line space-y-0.5">
+            <Link
+              href="/help"
+              title={collapsed ? "Help & guide" : undefined}
               className={`flex items-center ${
                 collapsed ? "justify-center px-0" : "gap-2.5 px-2.5"
-              } h-9 rounded-lg text-[14px] font-medium text-muted hover:bg-subtle hover:text-ink transition-colors`}
+              } h-9 rounded-lg text-[14px] font-medium transition-colors ${
+                pathname.startsWith("/help")
+                  ? "bg-white text-ink shadow-[0_1px_2px_rgba(20,22,31,0.08)]"
+                  : "text-muted hover:bg-sunken hover:text-ink"
+              }`}
             >
-              <HelpCircle className="h-4 w-4 shrink-0" />
-              {!collapsed && <span>Help &amp; docs</span>}
-            </a>
+              <HelpCircle
+                className={`h-4 w-4 shrink-0 ${
+                  pathname.startsWith("/help") ? "text-accent" : ""
+                }`}
+                aria-hidden="true"
+              />
+              {!collapsed && <span>Help &amp; guide</span>}
+            </Link>
+            {authUser && (
+              <button
+                type="button"
+                title={collapsed ? "Sign out" : undefined}
+                aria-label="Sign out"
+                onClick={() => {
+                  void logoutSession().then(() => {
+                    router.replace("/login");
+                  });
+                }}
+                className={`w-full flex items-center ${
+                  collapsed ? "justify-center px-0" : "gap-2.5 px-2.5"
+                } h-9 rounded-lg text-[14px] font-medium text-muted hover:bg-bad-soft/70 hover:text-bad transition-colors`}
+              >
+                <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {!collapsed && <span>Sign out</span>}
+              </button>
+            )}
           </div>
         </aside>
 
         {/* Scrollable Content Area */}
         <div className="flex-1 min-w-0 flex flex-col overflow-hidden bg-white border-t border-line lg:border-l lg:rounded-tl-2xl">
           {demoEnv === "SANDBOX" && (
-            <div className="shrink-0 bg-warn-soft border-b border-warn-line px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-[13px] text-warn">
-              <span>
-                <strong>Mode Latihan (Sandbox)</strong> — Data di sini terpisah dari
-                Production, aman untuk uji coba alur rekonsiliasi.
+            <div className="shrink-0 bg-warn-soft/80 border-b border-warn-line px-4 sm:px-6 lg:px-8 h-9 flex items-center justify-between gap-3 text-[12.5px] text-warn">
+              <span className="truncate">
+                <strong>Sandbox mode</strong> — Isolated from Production for
+                safe reconciliation testing.
               </span>
               <button
                 type="button"
                 onClick={() => setDemoEnv("PRODUCTION")}
-                className="font-medium underline hover:opacity-80"
+                className="font-medium underline hover:opacity-80 shrink-0"
               >
-                Kembali ke Production
+                Switch to Production
               </button>
             </div>
           )}
 
           <div className="flex-1 overflow-y-auto">
-            <main className="px-4 sm:px-6 lg:px-10 py-7 max-w-[1280px] w-full mx-auto">
+            <main
+              id="main-content"
+              className="px-4 sm:px-6 lg:px-8 py-7 max-w-[1680px] w-full mx-auto"
+            >
               {authReady && isPendingAccount ? (
                 <div className="max-w-lg mx-auto my-12 rounded-2xl border border-line bg-white p-6 shadow-sm space-y-4">
                   <div className="inline-flex items-center px-2.5 py-1 rounded-md bg-warn-soft text-warn text-[12px] font-medium">
-                    Menunggu Persetujuan Admin
+                    Pending Admin Approval
                   </div>
                   <div className="space-y-1.5">
                     <h1 className="text-[18px] font-medium text-ink">
-                      Akun kamu sudah terdaftar di {workspaceName}
+                      Your account is registered at {workspaceName}
                     </h1>
                     <p className="text-[14px] text-muted leading-relaxed">
-                      Demi keamanan data keuangan, setiap akun baru perlu diaktifkan
-                      dan diberi peran (Analyst / Reviewer / Viewer) oleh Admin
-                      workspace terlebih dahulu. Hubungi Admin kamu, lalu klik{" "}
-                      <strong>Cek ulang status</strong> di bawah.
+                      To protect financial records, every new account must be
+                      activated and assigned a role (Analyst, Reviewer, or
+                      Viewer) by a Workspace Admin. Contact your Admin, then
+                      click <strong>Check status again</strong> below.
                     </p>
                   </div>
                   <div className="rounded-lg bg-subtle border border-line px-3.5 py-2.5 text-[13px] text-body">
-                    Login sebagai{" "}
+                    Signed in as{" "}
                     <span className="font-mono font-medium text-ink">
                       {authUser?.email}
                     </span>
@@ -1143,8 +1314,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       onClick={() => void refreshAuthSession()}
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-accent hover:bg-accent-hover text-white text-[14px] font-medium transition-colors"
                     >
-                      <RefreshCw className="h-4 w-4" />
-                      Cek ulang status
+                      <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                      Check status again
                     </button>
                     <button
                       type="button"
@@ -1155,7 +1326,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       }}
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-line-strong bg-white hover:bg-subtle text-ink text-[14px] font-medium transition-colors"
                     >
-                      <LogOut className="h-4 w-4" />
+                      <LogOut className="h-4 w-4" aria-hidden="true" />
                       Sign out
                     </button>
                   </div>
@@ -1172,6 +1343,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </div>
+
+      <CommandPalette
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        navItems={visibleNavItems}
+        demoEnv={demoEnv}
+        onSwitchEnv={setDemoEnv}
+        onNavigate={(href) => router.push(href)}
+        onSearchQuery={routeSearchQuery}
+      />
     </div>
   );
 }

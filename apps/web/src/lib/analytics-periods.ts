@@ -79,7 +79,7 @@ export function buildWibAnalyticsPeriods(now: Date = new Date()): {
   const prevMonthStartIso = formatIso(prevYear, prevMonth, 1);
   const prevMonthEndIso = formatIso(prevYear, prevMonth, prevMonthLastDay);
 
-  const options: AnalyticsPeriodOption[] = [
+  const rawOptions: AnalyticsPeriodOption[] = [
     {
       value: `${monthStartIso}..${todayIso}`,
       label: `${monthLabel} (MTD)`,
@@ -97,6 +97,14 @@ export function buildWibAnalyticsPeriods(now: Date = new Date()): {
       label: `Previous month (${MONTH_SHORT[prevMonth - 1]} ${prevYear})`,
     },
   ];
+
+  // Deduplicate by value (e.g. on the 7th or 30th of a month, MTD matches Last 7/30 days)
+  const seen = new Set<string>();
+  const options = rawOptions.filter((opt) => {
+    if (seen.has(opt.value)) return false;
+    seen.add(opt.value);
+    return true;
+  });
 
   return {
     defaultPeriod: options[0].value,

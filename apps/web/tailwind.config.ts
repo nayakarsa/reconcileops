@@ -1,9 +1,13 @@
 import type { Config } from "tailwindcss";
 
+const rgb = (varName: string) => `rgb(var(${varName}) / <alpha-value>)`;
+
 const config: Config = {
+  darkMode: "class",
   content: [
     "./src/pages/**/*.{js,ts,jsx,tsx,mdx}",
     "./src/components/**/*.{js,ts,jsx,tsx,mdx}",
+    "./src/features/**/*.{js,ts,jsx,tsx,mdx}",
     "./src/app/**/*.{js,ts,jsx,tsx,mdx}",
   ],
   theme: {
@@ -17,18 +21,39 @@ const config: Config = {
         ],
       },
       colors: {
-        ink: "#14161F",
-        body: "#454A5A",
-        muted: "#646A7C",
-        faint: "#9499A8",
-        line: { DEFAULT: "#E7E9EF", strong: "#CFD3DE" },
-        canvas: "#F3F4F8",
-        subtle: "#F7F8FB",
-        sunken: "#EDEFF4",
-        accent: { DEFAULT: "#3352E8", hover: "#2540C4", soft: "#ECEFFE", line: "#A9B6F8" },
-        good: { DEFAULT: "#0B7355", soft: "#E3F5EE", line: "#A8DDCB" },
-        warn: { DEFAULT: "#935200", soft: "#FDF2DD", line: "#F0D49C", solid: "#E59A1C" },
-        bad: { DEFAULT: "#BF321C", soft: "#FDEDE9", line: "#F5C3B8" },
+        ink: rgb("--c-ink"),
+        body: rgb("--c-body"),
+        muted: rgb("--c-muted"),
+        faint: rgb("--c-faint"),
+        line: {
+          DEFAULT: rgb("--c-line"),
+          strong: rgb("--c-line-strong"),
+        },
+        canvas: rgb("--c-canvas"),
+        subtle: rgb("--c-subtle"),
+        sunken: rgb("--c-sunken"),
+        accent: {
+          DEFAULT: rgb("--c-accent"),
+          hover: rgb("--c-accent-hover"),
+          soft: rgb("--c-accent-soft"),
+          line: rgb("--c-accent-line"),
+        },
+        good: {
+          DEFAULT: rgb("--c-good"),
+          soft: rgb("--c-good-soft"),
+          line: rgb("--c-good-line"),
+        },
+        warn: {
+          DEFAULT: rgb("--c-warn"),
+          soft: rgb("--c-warn-soft"),
+          line: rgb("--c-warn-line"),
+          solid: rgb("--c-warn-solid"),
+        },
+        bad: {
+          DEFAULT: rgb("--c-bad"),
+          soft: rgb("--c-bad-soft"),
+          line: rgb("--c-bad-line"),
+        },
       },
     },
   },

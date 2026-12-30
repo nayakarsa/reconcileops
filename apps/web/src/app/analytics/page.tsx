@@ -28,6 +28,7 @@ import {
   Skeleton,
   TableCardSkeleton,
 } from "@/components/Skeleton";
+import { Modal, TablePagination } from "@/components/ui/primitives";
 
 type ViewMode = "chart" | "both" | "table";
 
@@ -133,13 +134,59 @@ export default function AnalyticsPage() {
   const { demoUser, demoEnv, contextVersion } = useDemoContext();
   const periodConfig = useMemo(() => buildWibAnalyticsPeriods(), []);
 
-  // Filter states
+  // Filter states (synced with URL query params for shareable views)
   const [period, setPeriod] = useState(periodConfig.defaultPeriod);
   const [domain, setDomain] = useState<DomainKind | "ALL">("ALL");
   const [counterparty, setCounterparty] = useState("ALL");
   const [matchStatus, setMatchStatus] = useState<AnalyticsMatchStatus>("ALL");
   const [ownerFilter, setOwnerFilter] = useState("ANYONE");
   const [viewMode, setViewMode] = useState<ViewMode>("both");
+  const [urlHydrated, setUrlHydrated] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const p = params.get("period");
+    const d = params.get("domain");
+    const cp = params.get("counterparty");
+    const st = params.get("status");
+    const ow = params.get("owner");
+    const vm = params.get("view");
+    if (p && periodConfig.options.some((o) => o.value === p)) setPeriod(p);
+    if (d === "AR" || d === "AP" || d === "PG" || d === "CR") setDomain(d);
+    if (cp) setCounterparty(cp);
+    if (st === "MATCHED" || st === "PROPOSED" || st === "UNMATCHED") {
+      setMatchStatus(st);
+    }
+    if (ow) setOwnerFilter(ow);
+    if (vm === "chart" || vm === "both" || vm === "table") setViewMode(vm);
+    setUrlHydrated(true);
+  }, [periodConfig.options]);
+
+  useEffect(() => {
+    if (!urlHydrated || typeof window === "undefined") return;
+    const params = new URLSearchParams();
+    if (period !== periodConfig.defaultPeriod) params.set("period", period);
+    if (domain !== "ALL") params.set("domain", domain);
+    if (counterparty !== "ALL") params.set("counterparty", counterparty);
+    if (matchStatus !== "ALL") params.set("status", matchStatus);
+    if (ownerFilter !== "ANYONE") params.set("owner", ownerFilter);
+    if (viewMode !== "both") params.set("view", viewMode);
+    const qs = params.toString();
+    const nextUrl = qs
+      ? `${window.location.pathname}?${qs}`
+      : window.location.pathname;
+    window.history.replaceState(null, "", nextUrl);
+  }, [
+    urlHydrated,
+    period,
+    periodConfig.defaultPeriod,
+    domain,
+    counterparty,
+    matchStatus,
+    ownerFilter,
+    viewMode,
+  ]);
 
   // Data state (starts null — never shows fake fallback numbers)
   const [data, setData] = useState<AnalyticsResponse | null>(null);
@@ -147,6 +194,10 @@ export default function AnalyticsPage() {
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<BannerNotice | null>(null);
+
+  // Pagination state (default 10 rows per page)
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // Assign owner modal / inline state
   const [assignModalOpen, setAssignModalOpen] = useState(false);
@@ -177,13 +228,13 @@ export default function AnalyticsPage() {
       setNotice(null);
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : "Gagal memuat data analytics";
+        err instanceof Error ? err.message : "Could not load analytics data";
       setData(null);
       setLoadError(msg);
       setNotice({
         type:
           err instanceof ApiError && err.status === 403 ? "forbidden" : "error",
-        title: "Gagal memuat analytics",
+        title: "Could not load analytics",
         message: msg,
       });
     } finally {
@@ -211,6 +262,7 @@ export default function AnalyticsPage() {
     setCounterparty("ALL");
     setMatchStatus("ALL");
     setOwnerFilter("ANYONE");
+    setViewMode("both");
   };
 
   const filteredItems = useMemo(() => {
@@ -244,6 +296,15 @@ export default function AnalyticsPage() {
       }, 0n)
       .toString();
   }, [filteredItems]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [period, domain, counterparty, matchStatus, ownerFilter, pageSize]);
+
+  const paginatedItems = useMemo(() => {
+    const start = (page - 1) * pageSize;
+    return filteredItems.slice(start, start + pageSize);
+  }, [filteredItems, page, pageSize]);
 
   const maxBarTotal = useMemo(() => {
     return Math.max(
@@ -367,21 +428,44 @@ export default function AnalyticsPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Always-visible Chart | Both | Table Toggle */}
+          <div
+            role="group"
+            aria-label="Analytics view mode"
+            className="inline-flex items-center bg-sunken p-0.5 rounded-lg text-[13px] h-9"
+          >
+            {(["chart", "both", "table"] as ViewMode[]).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setViewMode(m)}
+                aria-pressed={viewMode === m}
+                className={`px-2.5 h-8 rounded-md capitalize font-medium transition-colors ${
+                  viewMode === m
+                    ? "bg-white text-ink shadow-sm"
+                    : "text-muted hover:text-ink"
+                }`}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
+
           <button
             type="button"
             onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-line-strong bg-white text-[13px] font-medium text-ink hover:bg-subtle"
+            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-line-strong bg-white text-[13px] font-medium text-ink hover:bg-subtle transition-colors"
           >
-            <Download className="h-3.5 w-3.5 text-muted" />
+            <Download className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
             Export
           </button>
           <button
             type="button"
             onClick={() => void handleShare()}
-            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-line-strong bg-white text-[13px] font-medium text-ink hover:bg-subtle"
+            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-line-strong bg-white text-[13px] font-medium text-ink hover:bg-subtle transition-colors"
           >
-            <Share2 className="h-3.5 w-3.5 text-muted" />
+            <Share2 className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
             Share
           </button>
         </div>
@@ -628,24 +712,6 @@ export default function AnalyticsPage() {
                     {data.totals.totalItems} items · bank credits, invoices,
                     settlements and contract lines
                   </p>
-                </div>
-
-                {/* Chart | Both | Table Toggle */}
-                <div className="inline-flex items-center bg-sunken p-0.5 rounded-lg text-[13px]">
-                  {(["chart", "both", "table"] as ViewMode[]).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setViewMode(m)}
-                      className={`px-2.5 py-1 rounded-md capitalize font-medium transition-colors ${
-                        viewMode === m
-                          ? "bg-white text-ink shadow-sm font-medium"
-                          : "text-muted hover:text-ink"
-                      }`}
-                    >
-                      {m}
-                    </button>
-                  ))}
                 </div>
               </div>
 
@@ -995,7 +1061,7 @@ export default function AnalyticsPage() {
                       </td>
                     </tr>
                   ) : (
-                    filteredItems.map((item: AnalyticsUnmatchedItem) => {
+                    paginatedItems.map((item: AnalyticsUnmatchedItem) => {
                       const ageBadge =
                         item.ageDays >= 15
                           ? "bg-bad-soft text-bad"
@@ -1075,6 +1141,16 @@ export default function AnalyticsPage() {
                 )}
               </table>
             </div>
+            <TablePagination
+              totalItems={filteredItems.length}
+              page={page}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+            />
           </div>
         </section>
       )}
@@ -1082,78 +1158,73 @@ export default function AnalyticsPage() {
       )}
 
       {/* Assign Owner Modal */}
-      {assignModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/30 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleAssignSubmit}
-            className="w-full max-w-md rounded-2xl bg-white border border-line shadow-xl p-5 space-y-4"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-[15px] font-medium text-ink">
-                Assign item owner
-              </h3>
-              <button
-                type="button"
-                onClick={() => setAssignModalOpen(false)}
-                className="text-muted hover:text-ink"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+      <Modal
+        open={assignModalOpen}
+        onClose={() => setAssignModalOpen(false)}
+        title="Assign item owner"
+        description="Route an unmatched item to a finance analyst or reviewer."
+      >
+        <form onSubmit={handleAssignSubmit} className="space-y-4">
+          <div>
+            <label
+              htmlFor="assign-unmatched-item"
+              className="block text-[13px] font-medium text-ink mb-1"
+            >
+              Unmatched item
+            </label>
+            <select
+              id="assign-unmatched-item"
+              value={selectedItemId}
+              onChange={(e) => setSelectedItemId(e.target.value)}
+              className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] font-mono text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+            >
+              {filteredItems.map((it) => (
+                <option key={it.id} value={it.id}>
+                  {it.itemRef} ({it.domain} · {formatIdr(it.amountIdr)})
+                </option>
+              ))}
+            </select>
+          </div>
 
-            <div>
-              <label className="block text-[13px] font-medium text-ink mb-1">
-                Unmatched item
-              </label>
-              <select
-                value={selectedItemId}
-                onChange={(e) => setSelectedItemId(e.target.value)}
-                className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] font-mono text-ink"
-              >
-                {filteredItems.map((it) => (
-                  <option key={it.id} value={it.id}>
-                    {it.itemRef} ({it.domain} · {formatIdr(it.amountIdr)})
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div>
+            <label
+              htmlFor="assign-owner-select"
+              className="block text-[13px] font-medium text-ink mb-1"
+            >
+              Owner
+            </label>
+            <select
+              id="assign-owner-select"
+              value={assignOwner}
+              onChange={(e) => setAssignOwner(e.target.value)}
+              className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+            >
+              {DEMO_USERS.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name} ({u.id})
+                </option>
+              ))}
+            </select>
+          </div>
 
-            <div>
-              <label className="block text-[13px] font-medium text-ink mb-1">
-                Owner
-              </label>
-              <select
-                value={assignOwner}
-                onChange={(e) => setAssignOwner(e.target.value)}
-                className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink"
-              >
-                {DEMO_USERS.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name} ({u.id})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setAssignModalOpen(false)}
-                className="h-9 px-3.5 rounded-lg border border-line-strong bg-white text-[13px] font-medium text-ink hover:bg-subtle"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={assignBusy}
-                className="h-9 px-4 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium disabled:opacity-50"
-              >
-                {assignBusy ? "Assigning..." : "Save owner"}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setAssignModalOpen(false)}
+              className="h-9 px-3.5 rounded-lg border border-line-strong bg-white text-[13px] font-medium text-ink hover:bg-subtle transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={assignBusy}
+              className="h-9 px-4 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium transition-colors disabled:opacity-50"
+            >
+              {assignBusy ? "Assigning…" : "Save owner"}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

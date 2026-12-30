@@ -7,6 +7,7 @@ import {
   ArrowRight,
   CheckCircle2,
   FileSpreadsheet,
+  Plus,
   RefreshCw,
   Search,
   Send,
@@ -19,6 +20,7 @@ import {
   formatEnumLabel,
   formatIdr,
   formatJakartaTime,
+  uploadDatasetCsv,
   type ApEvaluation,
   type ApStateResponse,
   type ProposalRecord,
@@ -31,6 +33,8 @@ import {
 } from "@/lib/ap-view";
 import { useDemoContext } from "@/components/DemoContext";
 import { StatusBanner, type BannerNotice } from "@/components/StatusBanner";
+import { GovernanceBadge, Sheet, governanceRowClass } from "@/components/ui/primitives";
+import { ReconcileFlowBar } from "@/components/ui/ReconcileFlowBar";
 import { KpiStripSkeleton, TableCardSkeleton } from "@/components/Skeleton";
 
 export default function ApWorkbenchPage() {
@@ -41,6 +45,11 @@ export default function ApWorkbenchPage() {
   const [notice, setNotice] = useState<BannerNotice | null>(null);
   const [selectedInvoiceId, setSelectedInvoiceId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [activeTab, setActiveTab] = useState<"match" | "proposals">("match");
+  const [showReviseSheet, setShowReviseSheet] = useState(false);
+  const [revInvoiceRef, setRevInvoiceRef] = useState("");
+  const [revQty, setRevQty] = useState("");
+  const [revUnitPrice, setRevUnitPrice] = useState("");
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search).get("q") ?? "";
@@ -300,7 +309,7 @@ export default function ApWorkbenchPage() {
             AP 3-Way Match
           </h1>
           <p className="text-[14px] text-muted mt-0.5">
-            Hutang &amp; tagihan vendor — pembayaran hanya disetujui jika Purchase Order (PO), tanda terima barang (GR), dan invoice vendor cocok.
+            Release vendor payouts only when the purchase order, goods receipt, and vendor invoice match within policy.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -311,8 +320,8 @@ export default function ApWorkbenchPage() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               aria-label="Filter AP PO, goods receipt, and vendor invoices"
-              placeholder="Filter PO, GR, vendor invoice..."
-              className="w-full h-9 pl-8 pr-7 rounded-lg border border-line-strong bg-white text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-accent"
+              placeholder="Filter PO, GR, vendor invoice…"
+              className="w-full h-9 pl-8 pr-7 rounded-lg border border-line-strong bg-white text-[13px] text-ink placeholder:text-muted focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
             />
             {searchQuery && (
               <button
@@ -321,23 +330,175 @@ export default function ApWorkbenchPage() {
                 aria-label="Clear AP search"
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-ink"
               >
-                <X className="h-3.5 w-3.5" />
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             )}
           </div>
+          {activeInvoice && (
+            <button
+              type="button"
+              onClick={() => {
+                setRevInvoiceRef(`${activeInvoice.purchaseInvoiceId}-REV`);
+                setRevQty(String(activeEval?.acceptedNetQty ?? activeInvoice.billedQty));
+                setRevUnitPrice(String(activeInvoice.billedUnitPrice));
+                setShowReviseSheet(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-line-strong bg-white text-[13px] font-medium text-ink hover:bg-subtle transition-colors"
+            >
+              <Plus className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+              Revise invoice
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void loadState()}
             disabled={loading}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-line-strong bg-white text-[13px] font-medium text-ink hover:bg-subtle disabled:opacity-50 transition-colors"
           >
-            <RefreshCw className={`h-3.5 w-3.5 text-muted ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`h-3.5 w-3.5 text-muted ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
             Refresh
           </button>
         </div>
       </div>
 
       <StatusBanner notice={notice} onDismiss={() => setNotice(null)} />
+
+      {/* Slide-over Sheet: Dynamic Revised Vendor Invoice */}
+      <Sheet
+        open={showReviseSheet}
+        onClose={() => setShowReviseSheet(false)}
+        title="Submit revised vendor invoice"
+        description={
+          activeInvoice
+            ? `Supersedes ${activeInvoice.purchaseInvoiceId} on PO line ${activeInvoice.poLineId}.`
+            : "Submit a revised vendor invoice line for 3-way matching."
+        }
+      >
+        {activeInvoice && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const qtyNum = Number(revQty);
+              const priceClean = revUnitPrice.replace(/[^\d]/g, "");
+              if (!revInvoiceRef.trim() || !Number.isInteger(qtyNum) || qtyNum <= 0 || !priceClean) {
+                return;
+              }
+              setBusyKey("revise-sheet");
+              setNotice(null);
+              try {
+                const billedAmt = (BigInt(qtyNum) * BigInt(priceClean)).toString();
+                const csvText = `purchase_invoice_id,vendor_key,po_line_id,item_key,billed_qty,unit,billed_unit_price,billed_amount,currency,tax_basis,supersedes_invoice_id\n${revInvoiceRef.trim()},${activeInvoice.vendorKey},${activeInvoice.poLineId},${activeInvoice.itemKey},${qtyNum},${activeInvoice.unit},${priceClean},${billedAmt},IDR,${activeInvoice.taxBasis || "EXCLUSIVE"},${activeInvoice.purchaseInvoiceId}`;
+                await uploadDatasetCsv(
+                  {
+                    dataset: "PURCHASE_INVOICE",
+                    csvText,
+                    sourceNamespace: "ap-manual-ui",
+                    batchMode: "STRICT",
+                  },
+                  { demoUser, demoEnv }
+                );
+                setShowReviseSheet(false);
+                setNotice({
+                  type: "success",
+                  title: "Revised vendor invoice committed",
+                  message: `${revInvoiceRef.trim()} (${qtyNum} ${activeInvoice.unit} × ${formatIdr(priceClean)} = ${formatIdr(billedAmt)}) ready for 3-way check.`,
+                });
+                await loadState();
+              } catch (err) {
+                setNotice({
+                  type: err instanceof ApiError && err.status === 403 ? "forbidden" : "error",
+                  title: "Could not submit revised invoice",
+                  message: err instanceof Error ? err.message : "Unknown error",
+                });
+              } finally {
+                setBusyKey(null);
+              }
+            }}
+            className="flex flex-col h-full"
+          >
+            <div className="p-6 space-y-4 flex-1">
+              <div className="rounded-xl border border-line bg-subtle/60 p-3.5 text-[12.5px] space-y-1">
+                <div className="text-muted">
+                  Vendor: <span className="font-mono text-ink">{activeInvoice.vendorKey}</span>
+                </div>
+                <div className="text-muted">
+                  Item: <span className="font-mono text-ink">{activeInvoice.itemKey}</span> ({activeInvoice.unit})
+                </div>
+                {activeEval && (
+                  <div className="text-muted">
+                    Accepted goods receipt:{" "}
+                    <span className="font-mono font-medium text-good">
+                      {activeEval.acceptedNetQty} {activeInvoice.unit}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label htmlFor="ap-rev-ref" className="block text-[13px] font-medium text-ink mb-1">
+                  Revised invoice number
+                </label>
+                <input
+                  id="ap-rev-ref"
+                  type="text"
+                  required
+                  value={revInvoiceRef}
+                  onChange={(e) => setRevInvoiceRef(e.target.value)}
+                  className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] font-mono text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="ap-rev-qty" className="block text-[13px] font-medium text-ink mb-1">
+                    Billed quantity ({activeInvoice.unit})
+                  </label>
+                  <input
+                    id="ap-rev-qty"
+                    type="number"
+                    min={1}
+                    required
+                    value={revQty}
+                    onChange={(e) => setRevQty(e.target.value)}
+                    className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] font-mono text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="ap-rev-price" className="block text-[13px] font-medium text-ink mb-1">
+                    Unit price (IDR)
+                  </label>
+                  <input
+                    id="ap-rev-price"
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    value={revUnitPrice}
+                    onChange={(e) => setRevUnitPrice(e.target.value)}
+                    className="w-full h-9 rounded-lg border border-line-strong bg-white px-3 text-[13px] font-mono text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="px-6 py-4 border-t border-line bg-subtle/50 flex items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowReviseSheet(false)}
+                className="h-9 px-3.5 rounded-lg border border-line-strong bg-white text-[13px] font-medium text-ink hover:bg-subtle transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busyKey === "revise-sheet"}
+                className="h-9 px-4 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium transition-colors disabled:opacity-50"
+              >
+                {busyKey === "revise-sheet" ? "Submitting…" : "Commit revised invoice"}
+              </button>
+            </div>
+          </form>
+        )}
+      </Sheet>
 
       {loading && !state ? (
         <div className="space-y-6">
@@ -369,6 +530,89 @@ export default function ApWorkbenchPage() {
         </section>
       ) : (
         <>
+          {/* Live Dynamic AP 3-Way Flow Bar */}
+          <ReconcileFlowBar
+            steps={[
+              {
+                id: "ap-docs",
+                stepNumber: 1,
+                label: "PO & Goods Receipt",
+                metric: `${state?.poLines.length ?? 0} PO`,
+                detail: `${state?.receiptLines.length ?? 0} receipts · ${state?.invoiceLines.length ?? 0} invoices`,
+                state: (state?.poLines.length ?? 0) > 0 ? "done" : "active",
+                onClick: () => setActiveTab("match"),
+              },
+              {
+                id: "ap-check",
+                stepNumber: 2,
+                label: "3-Way Verification",
+                metric: `${(state?.evaluations ?? []).filter((e) => e.status === "HOLD").length} hold`,
+                detail: `${(state?.evaluations ?? []).filter((e) => e.status === "ELIGIBLE").length} eligible for payout`,
+                state: (state?.evaluations ?? []).some((e) => e.status === "HOLD")
+                  ? "attention"
+                  : "done",
+                onClick: () => setActiveTab("match"),
+              },
+              {
+                id: "ap-review",
+                stepNumber: 3,
+                label: "Pending review",
+                metric: `${(state?.proposals ?? []).filter((p) => isPendingProposalStatus(p.status)).length}`,
+                detail: "Awaiting Checker sign-off",
+                state: (state?.proposals ?? []).some((p) => isPendingProposalStatus(p.status))
+                  ? "active"
+                  : "idle",
+                onClick: () => setActiveTab("proposals"),
+              },
+              {
+                id: "ap-approved",
+                stepNumber: 4,
+                label: "Approved payouts",
+                metric: `${(state?.proposals ?? []).filter((p) => p.status === "APPROVED").length}`,
+                detail: "Released to payout queue",
+                state: (state?.proposals ?? []).some((p) => p.status === "APPROVED")
+                  ? "done"
+                  : "idle",
+                onClick: () => setActiveTab("proposals"),
+              },
+            ]}
+          />
+
+          {/* Underline Tabs matching AR / PG / Contracts */}
+          <div className="border-b border-line flex items-center gap-6">
+            {(
+              [
+                { id: "match", label: "3-Way Match", count: filteredInvoiceLines.length },
+                { id: "proposals", label: "Proposals", count: filteredProposals.length },
+              ] as const
+            ).map((tab) => {
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`pb-3 text-[14px] inline-flex items-center gap-2 border-b-2 transition-colors whitespace-nowrap -mb-px ${
+                    active
+                      ? "border-accent text-ink font-medium"
+                      : "border-transparent text-muted hover:text-ink font-medium"
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={`text-[12px] font-mono px-2 py-0.5 rounded-full ${
+                      active ? "bg-accent-soft text-accent" : "bg-sunken text-body"
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {activeTab === "match" && (
+          <>
           {/* Prominent HOLD Error Strip (scoped to activeInvoice) */}
           {activeInvoice && activeEval && isActiveHold && !activeApprovedProposal && (
         <div className="rounded-2xl border border-bad-line bg-bad-soft px-4 py-3.5 flex flex-wrap items-center justify-between gap-4">
@@ -411,7 +655,7 @@ export default function ApWorkbenchPage() {
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-accent hover:bg-accent-hover text-white text-[13px] font-medium disabled:opacity-50 shrink-0 transition-colors"
             >
               {busyKey === `revise-${activeInvoice.id}`
-                ? "Submitting..."
+                ? "Submitting…"
                 : `Submit revised (${revisedPrefill.netAvailableQty} ${revisedPrefill.unit})`}
             </button>
           )}
@@ -460,7 +704,7 @@ export default function ApWorkbenchPage() {
       <section className="rounded-2xl border border-line bg-white overflow-hidden">
         {loading && !state ? (
           <div className="p-8 text-center text-[13px] text-muted">
-            Loading 3-way comparison...
+            Loading 3-way comparison…
           </div>
         ) : normalizedQuery && filteredInvoiceLines.length === 0 ? (
           <div className="p-8 text-center text-[13px] text-muted">
@@ -770,7 +1014,7 @@ export default function ApWorkbenchPage() {
                 className="px-2.5 py-1 rounded-md bg-accent-soft text-accent hover:bg-accent-line/40 text-[12px] font-medium shrink-0 disabled:opacity-50"
               >
                 {busyKey === `revise-${activeInvoice.id}`
-                  ? "Submitting..."
+                  ? "Submitting…"
                   : "Submit revised"}
               </button>
             ) : canPropose && activeEval ? (
@@ -782,7 +1026,7 @@ export default function ApWorkbenchPage() {
               >
                 <Send className="h-3 w-3" />
                 {busyKey === `propose-${activeEval.purchaseInvoiceLineId}`
-                  ? "Proposing..."
+                  ? "Proposing…"
                   : "Propose"}
               </button>
             ) : null}
@@ -831,16 +1075,23 @@ export default function ApWorkbenchPage() {
                 className="w-full px-2.5 py-1.5 rounded-md bg-accent hover:bg-accent-hover text-white text-[12px] font-medium disabled:opacity-50 text-center"
               >
                 {busyKey === `APPROVE-${activePendingProposal.id}`
-                  ? "Approving..."
+                  ? "Approving…"
                   : approveTarget.approveButtonLabel}
               </button>
             )}
           </div>
         </div>
       </section>
+          </>
+          )}
 
-      {/* AP Proposals Table (shown when proposals exist or for reviewer sign-off) */}
-      {state && filteredProposals.length > 0 && (
+      {/* AP Proposals Table (Proposals Tab) */}
+      {activeTab === "proposals" && state && (
+        filteredProposals.length === 0 ? (
+          <section className="rounded-2xl border border-line bg-white px-6 py-10 text-center text-[13.5px] text-muted">
+            No AP eligibility proposals yet. Select an eligible vendor invoice on the 3-Way Match tab to submit a proposal.
+          </section>
+        ) : (
         <section className="rounded-2xl border border-line bg-white overflow-hidden">
           <div className="px-5 py-3.5 border-b border-line bg-subtle flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-[13px] font-medium text-muted">
@@ -873,12 +1124,23 @@ export default function ApWorkbenchPage() {
                   const isForActive =
                     activeInvoice &&
                     display.purchaseInvoiceLineId === activeInvoice.id;
+                  const rowTone = isPending
+                    ? "proposed"
+                    : prop.status === "APPROVED"
+                    ? "approved"
+                    : prop.status === "REJECTED"
+                    ? "variance"
+                    : "neutral";
                   return (
                     <tr
                       key={prop.id}
-                      className={
-                        isForActive ? "bg-accent-soft/40" : "hover:bg-subtle"
-                      }
+                      className={`${governanceRowClass(rowTone)} ${
+                        isForActive
+                          ? "bg-accent-soft/40"
+                          : isPending
+                          ? "surface-proposed"
+                          : "hover:bg-subtle"
+                      }`}
                     >
                       <td className="py-3 px-4 font-mono font-medium text-ink">
                         {prop.id}
@@ -908,17 +1170,11 @@ export default function ApWorkbenchPage() {
                         )}
                       </td>
                       <td className="py-3 px-4">
-                        <span
-                          className={`inline-flex text-[12px] font-medium px-2 py-0.5 rounded-full ${
-                            prop.status === "APPROVED"
-                              ? "bg-good-soft text-good"
-                              : prop.status === "REJECTED"
-                              ? "bg-bad-soft text-bad"
-                              : "bg-warn-soft text-warn"
-                          }`}
-                        >
-                          {prop.status}
-                        </span>
+                        <GovernanceBadge tone={rowTone} showDot={isPending}>
+                          {isPending
+                            ? "Pending review"
+                            : formatEnumLabel(prop.status)}
+                        </GovernanceBadge>
                         {prop.decidedByName && (
                           <div className="text-[12px] text-muted mt-0.5">
                             by <span className="font-mono">{prop.decidedByName}</span>
@@ -962,6 +1218,7 @@ export default function ApWorkbenchPage() {
             </table>
           </div>
         </section>
+        )
       )}
         </>
       )}
