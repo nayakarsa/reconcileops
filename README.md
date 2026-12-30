@@ -95,3 +95,13 @@ Health check endpoints:
 - Password hashing with `scrypt`, session revocation via `tokenVersion` on password change/reset, `HttpOnly` + `SameSite=Lax` + `Secure` (production) cookies.
 - Serialized write mutex + single atomic PostgreSQL transaction across workspaces and users; webhook jobs enqueue only after commit.
 - Strict per-type Zod proposal schemas, anti-SSRF IP blocklist (`net.BlockList` + pinned IP resolution), strict production CSP, and Helmet headers.
+
+---
+
+## License
+
+Copyright (C) 2026 Nayakarsa
+
+ReconcileOps is free software: you can redistribute it and/or modify it under the terms of the [GNU Affero General Public License](LICENSE), version 3 or (at your option) any later version. It comes with no warranty. If you run a modified version as a network service, you must offer its users the corresponding source code.
+
+The Nayakarsa name and logo (`apps/web/public/images/nayakarsa-logo.webp`) are not covered by this license. Replace them if you distribute your own version.
