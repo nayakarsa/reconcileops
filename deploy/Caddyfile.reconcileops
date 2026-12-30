@@ -1,5 +1,5 @@
-# Append to /opt/sonarqube/Caddyfile on myvps (143.20.199.94)
-# Prerequisite DNS A records -> 143.20.199.94 (DNS-only / non-proxied):
+# Append to your Caddyfile on the server (203.0.113.10 is an example IP)
+# Prerequisite DNS A records -> 203.0.113.10 (DNS-only / non-proxied):
 #   reconcile.nayakarsa.my.id
 #   s3.nayakarsa.my.id
 

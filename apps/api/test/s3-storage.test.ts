@@ -51,7 +51,7 @@ describe("S3 Object Storage Isolation & Artifact Endpoints", () => {
 
     // Production S3_ENDPOINT must be https:// except localhost
     assert.throws(
-      () => validateS3Endpoint("http://143.20.199.94:9005", "production"),
+      () => validateS3Endpoint("http://203.0.113.10:9005", "production"),
       /must use https:\/\//i
     );
     assert.equal(
