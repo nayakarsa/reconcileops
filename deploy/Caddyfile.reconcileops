@@ -1,9 +1,11 @@
+# Example only: replace the domains and IPs with your own.
+# 172.18.0.1 is the Docker bridge address Caddy uses to reach services on the host.
 # Append to your Caddyfile on the server (203.0.113.10 is an example IP)
 # Prerequisite DNS A records -> 203.0.113.10 (DNS-only / non-proxied):
-#   reconcile.nayakarsa.my.id
-#   s3.nayakarsa.my.id
+#   reconcile.example.com
+#   s3.example.com
 
-reconcile.nayakarsa.my.id {
+reconcile.example.com {
 	@api path /internal/* /api/* /health /health/* /openapi/*
 	handle @api {
 		reverse_proxy 172.18.0.1:4000
@@ -13,6 +15,6 @@ reconcile.nayakarsa.my.id {
 	}
 }
 
-s3.nayakarsa.my.id {
+s3.example.com {
 	reverse_proxy 172.18.0.1:9005
 }

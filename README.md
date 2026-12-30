@@ -33,7 +33,7 @@ reconcileops/
 ├── apps/
 │   ├── api/                # Fastify API, auth, Postgres atomic persistence, S3, AI extractor, webhooks
 │   └── web/                # Next.js App Router frontend
-├── deploy/                 # Caddyfile, systemd units, Postgres Docker Compose, VPS deploy script
+├── deploy/                 # Example Caddyfile, systemd units, Postgres Docker Compose
 ├── docs/                   # 01-BRD.md, 02-PRD.md, 03-SRS.md
 └── .env.example            # Environment variable reference
 ```
@@ -79,11 +79,23 @@ Runs full TypeScript compilation, Next.js production build, strict typechecking 
 
 ## Production Deployment
 
-Deployment scripts and service definitions live in `deploy/`:
+There is no automatic deployment: pushing to this repository never deploys anything. Example files for self-hosting live in `deploy/`:
 - `deploy/docker-compose.db.yml` — Isolated PostgreSQL 16 container
 - `deploy/reconcileops-api.service` & `deploy/reconcileops-web.service` — `systemd` units
-- `deploy/Caddyfile.reconcileops` — HTTPS reverse proxy routes
-- `deploy/deploy-vps.sh` — `rsync`, build, and `systemd` restart pipeline
+- `deploy/Caddyfile.reconcileops` — Example HTTPS reverse proxy routes
+
+The `systemd` units expect the code in `/opt/reconcileops`, with a `.env` file next to it. On the server, run:
+
+```bash
+npm ci --include=dev
+set -a; source .env; set +a
+npm run build
+sudo cp deploy/*.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now reconcileops-api reconcileops-web
+```
+
+The web unit binds to `172.18.0.1` (a Docker bridge address). Change it if your reverse proxy runs elsewhere.
 
 Health check endpoints:
 - `GET /health` — liveness check
